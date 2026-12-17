@@ -10,6 +10,7 @@ urlpatterns = [
     path("growth/", v.growth), path("posts/", v.posts), path("posts/<str:pid>/", v.delete_post),
     path("posts/<str:pid>/votes/<str:kind>/", v.vote),
     path("posts/<str:pid>/comments/", v.comments), path("comments/<str:cid>/like/", v.comment_like),
+    path("posts/<str:pid>/view/", v.post_view),
     path("follows/<str:code>/", v.follow), path("profile/status/", v.profile_status),
     path("profile/avatar/", v.avatar), path("files/upload/<str:purpose>/", v.upload),
     path("files/<str:fid>/", v.download), path("messages/", v.send_message),
@@ -18,6 +19,7 @@ urlpatterns = [
     path("assistant/chat/", v.assistant_chat), path("landing/", v.landing),
     path("forms/", v.forms), path("forms/<str:fid>/answers/", v.form_answers),
     path("admin/members/", v.register), path("admin/members/<str:code>/suspend/", v.suspend),
+    path("admin/members/<str:code>/password/", v.reset_member_password),
     path("admin/reports/", v.weekly), path("health/", v.health),
     # New landing cards & member titles
     path("landing/cards/", la.landing_cards),

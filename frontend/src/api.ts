@@ -12,8 +12,13 @@ export type Growth = {
 export type Post = {
   id: string; authorId: string; name: string; title: string; text: string; type: string;
   coachPost: boolean; createdAt: string; avatar?: string; image?: string; video?: string; file?: string;
-  fileName?: string; likes: number; liked: boolean; recommended: boolean; trending: boolean; bookmarked: boolean; comments: number;
+  fileName?: string; likes: number; recommends: number; liked: boolean; recommended: boolean; trending: boolean; bookmarked: boolean; comments: number;
+  views: number; viewed: boolean;
   location?: string; ring?: string; group?: string; people?: string[];
+};
+export type Comment = {
+  id: string; name: string; text: string; parent: string | null;
+  likes: number; liked: boolean; createdAt: string;
 };
 export type Form = { id: string; title: string; team: string; questions: string[] };
 export type LandingCard = {

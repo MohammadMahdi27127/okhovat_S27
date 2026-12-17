@@ -1,14 +1,63 @@
-import { useEffect, useState, useRef } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { motion, useReducedMotion } from 'framer-motion';
-import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../api';
+import { FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, fa, Post, User } from '../api';
 import { useApp } from '../context';
-import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title } from '../components';
+import { Field, Icon, Loading, Modal, Reveal, SubmitForm, Title } from '../components';
 
 type Weekly = { members: { code: string; name: string; nights: number }[]; rings: { actor__ring: string; count: number }[]; groups: { actor__team: string; count: number }[] };
+
+function PasswordResetDialog({ member, close }: { member: User; close: () => void }) {
+  const { toast } = useApp();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (password.length < 10) { setError('رمز جدید باید حداقل ۱۰ نویسه باشد.'); return; }
+    if (/^[0-9]+$/.test(password)) { setError('رمز جدید نباید فقط عدد باشد.'); return; }
+    if (password !== confirm) { setError('تکرار رمز با رمز جدید یکسان نیست.'); return; }
+    setBusy(true); setError(''); setDone('');
+    try {
+      const result = await api<{ sessions_revoked: number }>('admin/members/' + member.code + '/password/', 'POST', { password });
+      setPassword(''); setConfirm('');
+      setDone('رمز «' + member.name + '» تغییر کرد' +
+        (result.sessions_revoked ? ' و ' + fa(result.sessions_revoked) + ' نشست قبلی بسته شد.' : '.'));
+      toast('رمز عبور تغییر کرد');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <Modal title={'تغییر رمز ' + member.name} close={close}>
+    <p className="muted">رمز فعلی قابل مشاهده نیست؛ فقط رمز جدید تعیین می‌شود. با ذخیره، نشست‌های قبلی این کاربر بسته می‌شوند.</p>
+    <form onSubmit={submit}>
+      <label className="field"><span>رمز جدید</span>
+        <input name="new-password" type={show ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
+          required minLength={10} maxLength={256} autoComplete="new-password" aria-describedby="password-help" />
+      </label>
+      <label className="field"><span>تکرار رمز جدید</span>
+        <input name="confirm-password" type={show ? 'text' : 'password'} value={confirm} onChange={e => setConfirm(e.target.value)}
+          required minLength={10} maxLength={256} autoComplete="new-password" />
+      </label>
+      <button type="button" className="link password-visibility" aria-pressed={show} onClick={() => setShow(!show)}>
+        <Icon name={show ? 'eyeOff' : 'eye'} />{show ? 'پنهان کردن رمز' : 'نمایش رمز'}
+      </button>
+      <small id="password-help" className="muted">حداقل ۱۰ نویسه، غیرعددی و متفاوت از کد گروهی و نام کاربر.</small>
+      {error && <p className="login-error" role="alert">{error}</p>}
+      {done && <p className="saved-note" role="status">{done}</p>}
+      <button className="btn full" type="submit" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ رمز جدید'}</button>
+    </form>
+  </Modal>;
+}
+
 export function AdminPage() {
   const { data, refresh, toast, restore } = useApp();
   const [editing, setEditing] = useState<User | null>(null);
+  const [passwordFor, setPasswordFor] = useState<User | null>(null);
   const [report, setReport] = useState<Weekly | null>(null);
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +77,10 @@ export function AdminPage() {
       <Reveal className="card"><h2>جلسات کارگروه‌ها</h2>{report.groups.map(g => <p key={g.actor__team}>{g.actor__team} · {fa(g.count)} جلسه</p>)}</Reveal>
       <Reveal className="card"><h2>برنامه‌های حلقه‌ها</h2>{report.rings.map(r => <p key={r.actor__ring}>{r.actor__ring} · {fa(r.count)} برنامه</p>)}</Reveal>
     </>}
-    <Reveal className="card"><h2>نقش‌ها و مسئولیت‌ها</h2>{data?.directory.map(member => <div className="rank" key={member.code}><span>{member.name} · {member.code}</span><button className="btn soft" onClick={() => setEditing(member)}>ویرایش دسترسی</button></div>)}</Reveal>
+    <Reveal className="card"><h2>نقش‌ها و مسئولیت‌ها</h2>{data?.directory.map(member => <div className="rank" key={member.code}><span>{member.name} · {member.code}</span>
+      <button className="btn soft" onClick={() => setEditing(member)}>ویرایش دسترسی</button>
+      <button className="btn soft" onClick={() => setPasswordFor(member)}>تغییر رمز عبور</button></div>)}</Reveal>
+    {passwordFor && <PasswordResetDialog member={passwordFor} close={() => setPasswordFor(null)} />}
     {editing && <Modal title={'دسترسی ' + editing.name} close={() => setEditing(null)}><SubmitForm onSubmit={async f => {
       await api('admin/members/' + editing.code + '/roles/', 'PUT', {
         ring: f.get('ring'), team: f.get('team'), bale_id: f.get('bale_id'),

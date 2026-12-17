@@ -3,17 +3,18 @@ import json
 import re
 import logging
 from datetime import timedelta
-from hashlib import sha256
 from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction, connection
-from django.db.models import Count, Sum, Q, Exists, OuterRef, Subquery
+from django.db.models import Count, Sum, Q, Exists, OuterRef, Subquery, IntegerField
+from django.db.models.functions import Coalesce
 from django.http import FileResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -142,6 +143,43 @@ def suspend(request, code):
     return Response({"ok": True})
 
 
+def revoke_sessions(user):
+    """Delete every stored login session that belongs to *user*; returns the count."""
+    revoked = 0
+    for session in Session.objects.filter(expire_date__gte=timezone.now()).iterator():
+        try:
+            data = session.get_decoded()
+        except Exception:
+            # A corrupt or foreign session row must not abort the reset.
+            continue
+        if str(data.get("_auth_user_id")) != str(user.pk):
+            continue
+        session.delete()
+        revoked += 1
+    return revoked
+
+
+@api_view(["POST"])
+@permission_classes([AdminOnly])
+def reset_member_password(request, code):
+    """Administrator sets a new password for a member; the raw value is never stored or returned."""
+    if str(code) == str(request.user.code):
+        raise PermissionDenied("برای تغییر رمز خودتان از صفحهٔ پروفایل استفاده کنید.")
+    target = get_object_or_404(m.User, pk=code)
+    if target.is_admin:
+        raise PermissionDenied("تغییر رمز سایر ادمین‌ها از این مسیر مجاز نیست.")
+    password = validated(s.AdminPasswordInput, request)["password"]
+    try:
+        validate_password(password, target)
+    except DjangoValidationError as error:
+        raise ValidationError({"password": error.messages})
+    target.set_password(password)
+    target.save(update_fields=["password"])
+    revoked = revoke_sessions(target)
+    audit(request.user, "password_reset", target.code)
+    return Response({"ok": True, "sessions_revoked": revoked})
+
+
 def owned_file(user, path, purpose):
     if not path:
         return None
@@ -159,7 +197,7 @@ def growth(request):
     data = validated(s.GrowthInput, request)
     owned_file(request.user, data["proof"], "proof")
     payload = json_data(data)
-    post_id = "g" + sha256((request.user.code + ":" + data["day"].isoformat()).encode()).hexdigest()
+    post_id = m.growth_post_id(request.user.code, data["day"])
     with transaction.atomic():
         # Serialize saves for this actor so concurrent retries cannot disagree on publication.
         m.User.objects.select_for_update().get(pk=request.user.pk)
@@ -187,7 +225,17 @@ def growth(request):
 def post_queryset(user):
     return visible_posts().select_related("actor").annotate(
         like_count=Count("vote__actor_id", filter=Q(vote__kind="like"), distinct=True),
+        recommend_count=Count("vote__actor_id", filter=Q(vote__kind="recommend"), distinct=True),
         comment_count=Count("comment", distinct=True),
+        view_count=Coalesce(
+            Subquery(
+                m.PostView.objects.filter(post_id=OuterRef("pk")).values("post_id")
+                .annotate(total=Count("actor_id")).values("total")[:1],
+                output_field=IntegerField(),
+            ),
+            0,
+        ),
+        viewer_viewed=Exists(m.PostView.objects.filter(post_id=OuterRef("pk"), actor=user)),
         viewer_liked=Exists(m.Vote.objects.filter(post_id=OuterRef("pk"), actor=user, kind="like")),
         viewer_recommended=Exists(m.Vote.objects.filter(post_id=OuterRef("pk"), actor=user, kind="recommend")),
         viewer_bookmarked=Exists(m.Vote.objects.filter(post_id=OuterRef("pk"), actor=user, kind="bookmark")),
@@ -211,6 +259,7 @@ def post_output(post, user):
         coachPost=post.actor.is_coach, ring=payload.get("ring", post.actor.ring),
         group=payload.get("group", post.actor.team), createdAt=post.created.isoformat(),
         likes=post.like_count, liked=post.viewer_liked, recommended=post.viewer_recommended,
+        recommends=post.recommend_count, views=post.view_count, viewed=post.viewer_viewed,
         trending=post.is_trending, bookmarked=post.viewer_bookmarked,
         comments=post.comment_count, avatar=post.author_avatar or "",
     )
@@ -317,7 +366,7 @@ def comments(request, pid):
         ).order_by("-created")[:300]
         return Response([{
             "id": c.id, "name": c.actor.name, "text": c.body, "parent": c.parent_id,
-            "likes": c.like_count, "liked": c.viewer_liked
+            "likes": c.like_count, "liked": c.viewer_liked, "createdAt": c.created.isoformat(),
         } for c in reversed(list(rows))])
     data = validated(s.CommentInput, request)
     parent = None
@@ -328,7 +377,18 @@ def comments(request, pid):
         post = get_object_or_404(visible_posts().select_for_update(of=("self",)), pk=pid)
         item = m.Comment.objects.create(post=post, actor=request.user, parent=parent, body=data["text"])
         announce(request.user, "comment", post.actor_id)
-    return Response({"id": item.pk}, status=201)
+    return Response({
+        "id": item.pk, "name": request.user.name, "text": item.body, "parent": parent.pk if parent else None,
+        "likes": 0, "liked": False, "createdAt": item.created.isoformat(),
+    }, status=201)
+
+
+@api_view(["POST"])
+def post_view(request, pid):
+    """Register one unique view per member; repeating the call never increments again."""
+    post = get_object_or_404(visible_posts(), pk=pid)
+    m.PostView.objects.get_or_create(post=post, actor=request.user)
+    return Response({"views": m.PostView.objects.filter(post=post).count(), "viewed": True})
 
 
 @api_view(["PUT"])

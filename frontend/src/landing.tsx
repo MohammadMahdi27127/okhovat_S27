@@ -48,7 +48,7 @@ function CardBody({ card, openImage, openTitles }: { card: LandingCard; openImag
   if (card.card_type === 'image' && card.image)
     return <button className="landing-image" onClick={() => openImage(card.image!)} aria-label="نمایش تمام‌صفحه"><img src={card.image} alt={card.title} /></button>;
   if (card.card_type === 'html' && card.html_file)
-    return <iframe className="landing-html" src={card.html_file} sandbox="allow-same-origin" title={card.title} loading="lazy" />;
+    return <iframe className="landing-html" src={card.html_file} sandbox="allow-same-origin" title={card.title} loading="lazy" referrerPolicy="no-referrer" />;
   if (card.card_type === 'meeting')
     return <>
       {card.body && <p className="preserve-lines">{card.body}</p>}

@@ -121,4 +121,662 @@ th,td { padding:12px; text-align:right; border-bottom:1px solid var(--line); }
 .upload-filename { font-size:11px; color:var(--muted-readable); }
 dialog .btn + .btn, dialog .btn + .link, dialog .upload-zone + .btn, dialog .field + .btn { margin-top:14px; }
 dialog .btn.full + .link { display:block; width:100%; text-align:center; }
+.feed-actions .feed-stat { display:inline-flex; align-items:center; justify-content:center; min-height:42px; gap:4px; padding-inline:4px; color:var(--muted-readable); }
+.feed-actions .feed-stat svg { width:18px; height:18px; }
+.comment-time { display:block; font-size:10px; color:var(--muted-readable); margin-bottom:6px; }
+.comment-form { margin-top:14px; }
+.password-visibility { display:inline-flex; align-items:center; gap:6px; margin-top:4px; }
+.password-visibility svg { width:16px; height:16px; }
+.saved-note { color:var(--green); font-size:12px; margin:10px 0 0; }
+.rank { flex-wrap:wrap; }
+.rank .btn { flex:0 0 auto; }
 
+/* ============================================
+   Dark Theme Components - Ring Ranking, Attendance, Workgroup Cards
+   ============================================ */
+:root {
+  /* Dark theme palette */
+  --dark-bg: #111C1A;
+  --dark-card: #1C2B28;
+  --dark-gold: #E8A93A;
+  --dark-mint: #84CDB9;
+  --dark-coral: #F08A7A;
+  --dark-line: #2A3B37;
+  --dark-text: #F1F6F4;
+  --dark-muted: #A9BBB6;
+  --dark-green-dark: #2A433D;
+}
+
+/* Component base styles - dark theme */
+.dark-component {
+  --bg: var(--dark-bg);
+  --card-bg: var(--dark-card);
+  --gold: var(--dark-gold);
+  --mint: var(--dark-mint);
+  --coral: var(--dark-coral);
+  --line: var(--dark-line);
+  --text: var(--dark-text);
+  --muted: var(--dark-muted);
+  
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Vazirmatn', Tahoma, sans-serif;
+  direction: rtl;
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.dark-component .card {
+  background: var(--card-bg);
+  border-radius: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+}
+
+/* Loading state */
+.component-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 20px;
+  color: var(--muted);
+}
+
+.component-loading .loading-ring {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--line);
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+.component-loading span {
+  font-size: 13px;
+}
+
+/* Error state */
+.component-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 30px 20px;
+  color: var(--coral);
+  text-align: center;
+}
+
+.component-error svg {
+  width: 32px;
+  height: 32px;
+}
+
+.component-error p {
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Empty/No data state */
+.component-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 30px 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.component-empty svg {
+  width: 28px;
+  height: 28px;
+  opacity: 0.6;
+}
+
+.component-empty p {
+  font-size: 13px;
+  margin: 0;
+}
+
+/* ============================================
+   1) Ring Ranking Component Styles
+   ============================================ */
+.ring-ranking {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ring-ranking h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text);
+}
+
+/* Podium section */
+.ring-podium {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 20px 10px;
+  min-height: 180px;
+}
+
+.podium-place {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 80px;
+}
+
+.podium-place.first {
+  align-self: flex-end;
+}
+
+.podium-place.second,
+.podium-place.third {
+  align-self: flex-start;
+  padding-top: 20px;
+}
+
+.podium-rank {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--bg);
+}
+
+.podium-place.first .podium-rank {
+  background: var(--gold);
+  width: 36px;
+  height: 36px;
+  font-size: 15px;
+  box-shadow: 0 4px 12px rgba(232, 168, 58, 0.3);
+}
+
+.podium-place.second .podium-rank {
+  background: var(--mint);
+}
+
+.podium-place.third .podium-rank {
+  background: var(--dark-green-dark);
+}
+
+.podium-name {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  word-break: break-word;
+  max-width: 100%;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.podium-score {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Ranking cards list */
+.ring-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ring-item {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  background: var(--card-bg);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.ring-item.user-ring {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 1px var(--mint);
+  position: relative;
+}
+
+.ring-item .rank-num {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ring-item.user-ring .rank-num {
+  background: var(--mint);
+  color: var(--bg);
+}
+
+.ring-item .ring-info {
+  min-width: 0;
+}
+
+.ring-item .ring-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+.ring-item .ring-score {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.ring-item .ring-bar-container {
+  width: 60px;
+}
+
+.ring-bar {
+  height: 6px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ring-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.ring-bar-fill.gold { background: var(--gold); }
+.ring-bar-fill.mint { background: var(--mint); }
+.ring-bar-fill.coral { background: var(--coral); }
+.ring-bar-fill.empty { background: transparent; }
+
+/* User ring badge */
+.user-ring-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--mint);
+  color: var(--bg);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+/* Coach info section */
+.ring-coach-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--card-bg);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.ring-coach-info p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ring-coach-info strong {
+  color: var(--text);
+}
+
+.ring-coach-info .first-place-msg {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+/* ============================================
+   2) Attendance Component Styles
+   ============================================ */
+.attendance-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.attendance-card h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.attendance-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.attendance-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  background: var(--card-bg);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+.attendance-summary .ring-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.attendance-percent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attendance-percent .percent-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bg);
+}
+
+.attendance-percent .percent-circle.high { background: var(--mint); }
+.attendance-percent .percent-circle.medium { background: var(--gold); }
+.attendance-percent .percent-circle.low { background: var(--coral); }
+.attendance-percent .percent-circle.none { background: var(--muted); }
+
+.attendance-rank {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.attendance-checked {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: left;
+}
+
+/* Peers list */
+.attendance-peers h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--text);
+}
+
+.peers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.peer-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--card-bg);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.peer-item .peer-name {
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.peer-item .peer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.peer-bar .bar-track {
+  width: 80px;
+  height: 6px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.peer-bar .bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.peer-bar .bar-fill.high { background: var(--mint); }
+.peer-bar .bar-fill.medium { background: var(--gold); }
+.peer-bar .bar-fill.low { background: var(--coral); }
+.peer-bar .bar-fill.none { background: var(--muted); }
+
+.peer-bar .percent-text {
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 36px;
+}
+
+.peer-bar .percent-text.high { color: var(--mint); }
+.peer-bar .percent-text.medium { color: var(--gold); }
+.peer-bar .percent-text.low { color: var(--coral); }
+.peer-bar .percent-text.none { color: var(--muted); }
+
+/* ============================================
+   3) Workgroup Card Component Styles
+   ============================================ */
+.workgroup-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+/* Mobile: single column under 640px */
+@media (max-width: 639px) {
+  .workgroup-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.workgroup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--card-bg);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.workgroup-card-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.workgroup-card-header .team-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mint);
+  flex-shrink: 0;
+}
+
+.workgroup-card-header .team-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.workgroup-card-header .team-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.workgroup-card-header .card-type {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.workgroup-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+/* Content area */
+.workgroup-card-content {
+  position: relative;
+  max-height: 200px;
+  overflow: hidden;
+}
+
+.workgroup-card-content.expanded {
+  max-height: none;
+}
+
+.workgroup-card-content img {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  border-radius: 11px;
+  object-fit: cover;
+}
+
+.workgroup-card-content p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.workgroup-card-content.expanded p {
+  -webkit-line-clamp: unset;
+}
+
+.workgroup-card-content iframe {
+  width: 100%;
+  border: none;
+  border-radius: 11px;
+  background: #fff;
+  min-height: 200px;
+}
+
+/* Expand button */
+.expand-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  background: var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+  border: none;
+}
+
+.expand-btn:hover {
+  background: var(--muted);
+  color: var(--bg);
+}
+
+/* Meeting info */
+.workgroup-meeting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  background: var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.workgroup-meeting svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+/* Management button */
+.workgroup-manage-btn {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.workgroup-manage-btn .btn {
+  width: 100%;
+  padding: 10px;
+  background: var(--gold);
+  color: var(--bg);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: none;
+  transition: opacity 0.2s;
+}
+
+.workgroup-manage-btn .btn:hover {
+  opacity: 0.9;
+}
+
+/* Card type labels */
+.card-type-badge {
+  display: inline-flex;
+  padding: 4px 10px;
+  background: var(--line);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}

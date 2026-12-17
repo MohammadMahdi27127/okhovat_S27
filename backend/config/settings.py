@@ -113,8 +113,29 @@ LANGUAGE_CODE = "fa"
 TIME_ZONE = "Asia/Tehran"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# --- Bale reminders ------------------------------------------------------------------
+# Delivery stays off until a token is provided and BALE_ENABLED is switched on.
+BALE_ENABLED = env.bool("BALE_ENABLED", default=False)
+BALE_BOT_TOKEN = env("BALE_BOT_TOKEN", default="")
+BALE_API_BASE = env("BALE_API_BASE", default="https://tapi.bale.ai")
+BALE_TIMEOUT = env.int("BALE_TIMEOUT", default=15)
+BALE_RETRY_ATTEMPTS = env.int("BALE_RETRY_ATTEMPTS", default=3)
+BALE_RATE_PER_SECOND = env.float("BALE_RATE_PER_SECOND", default=10)
+BALE_MISFIRE_GRACE_MINUTES = env.int("BALE_MISFIRE_GRACE_MINUTES", default=120)
+BALE_REMINDER_SLOTS = ("inactive_20", "inactive_22", "growth_post_10", "growth_post_12")
+if not 1 <= BALE_RETRY_ATTEMPTS <= 5:
+    raise ValueError("BALE_RETRY_ATTEMPTS must be between 1 and 5")
+if not 0.1 <= BALE_RATE_PER_SECOND <= 30:
+    raise ValueError("BALE_RATE_PER_SECOND must be between 0.1 and 30")
+if BALE_ENABLED and not BALE_BOT_TOKEN:
+    raise ValueError("BALE_ENABLED requires BALE_BOT_TOKEN")
+# Empty value means "use the default text" from core.bale_texts.
+BALE_MESSAGE_TEXTS = {slot: env("BALE_TEXT_" + slot.upper(), default="") for slot in BALE_REMINDER_SLOTS}
 LOGGING = {
     "version": 1, "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"okhovat.security": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "loggers": {
+        "okhovat.security": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "okhovat.bale": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
 }

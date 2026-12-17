@@ -118,6 +118,10 @@ class PasswordInput(StrictSerializer):
     password = serializers.CharField(max_length=256, trim_whitespace=False, write_only=True)
 
 
+class AdminPasswordInput(StrictSerializer):
+    password = serializers.CharField(max_length=256, trim_whitespace=False, write_only=True)
+
+
 class QuestionInput(StrictSerializer):
     message = serializers.CharField(max_length=2000)
 

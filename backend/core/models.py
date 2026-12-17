@@ -1,3 +1,4 @@
+from hashlib import sha256
 from uuid import uuid4
 from django.db import models
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
@@ -7,6 +8,11 @@ from django.utils import timezone
 
 def identifier():
     return uuid4().hex
+
+
+def growth_post_id(code, day):
+    """Deterministic id of the public post created by publishing a growth report."""
+    return "g" + sha256(f"{code}:{day.isoformat()}".encode()).hexdigest()
 
 
 class UserManager(BaseUserManager):
@@ -90,6 +96,19 @@ class Vote(models.Model):
         db_table = "ok_votes"
         verbose_name = "واکنش"
         ordering = ["post_id", "actor_id", "kind"]
+
+
+class PostView(models.Model):
+    """Unique view of a post by one member; the composite key prevents double counting."""
+
+    pk = models.CompositePrimaryKey("post_id", "actor_id")
+    post = models.ForeignKey(Post, db_column="post", on_delete=models.CASCADE, verbose_name="پست")
+    actor = models.ForeignKey(User, db_column="actor", on_delete=models.CASCADE, verbose_name="بیننده")
+    created = models.DateTimeField("زمان بازدید", default=timezone.now)
+    class Meta:
+        db_table = "ok_post_views"
+        verbose_name = "بازدید پست"
+        ordering = ["post_id", "actor_id"]
 
 
 class Comment(models.Model):
@@ -270,6 +289,63 @@ class AuditEvent(models.Model):
         db_table = "ok_audit"
         ordering = ["-created"]
         verbose_name = "رویداد امنیتی"
+        indexes = [models.Index(fields=["action", "created"])]
+
+
+class BaleReminder(models.Model):
+    """One delivery record per member, slot and day; the key itself blocks duplicates."""
+
+    SLOTS = [
+        ("inactive_20", "یادآوری غیرفعالی ۲۰:۰۰"),
+        ("inactive_22", "یادآوری غیرفعالی ۲۲:۰۰"),
+        ("growth_post_10", "یادآوری انتشار پست رشد ۱۰:۰۰"),
+        ("growth_post_12", "یادآوری انتشار پست رشد ۱۲:۰۰"),
+    ]
+    STATUSES = [
+        ("pending", "در انتظار"),
+        ("sending", "در حال ارسال"),
+        ("sent", "ارسال شد"),
+        ("failed", "ناموفق"),
+        ("blocked", "ربات بسته شده"),
+        ("skipped", "رد شد"),
+    ]
+
+    pk = models.CompositePrimaryKey("actor_id", "slot", "day")
+    actor = models.ForeignKey(User, db_column="actor", on_delete=models.CASCADE, verbose_name="عضو")
+    slot = models.CharField("نوبت", max_length=20, choices=SLOTS)
+    day = models.DateField("تاریخ")
+    status = models.CharField("وضعیت", max_length=12, choices=STATUSES, default="pending")
+    attempts = models.PositiveSmallIntegerField("تلاش‌ها", default=0)
+    message_id = models.CharField("شناسهٔ پیام بله", max_length=40, blank=True)
+    error = models.CharField("خطا", max_length=200, blank=True)
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    updated = models.DateTimeField("آخرین تغییر", default=timezone.now)
+    class Meta:
+        db_table = "ok_bale_reminders"
+        ordering = ["-day", "slot", "actor_id"]
+        verbose_name = "ارسال یادآوری بله"
+        indexes = [models.Index(fields=["day", "status"])]
+
+
+class BaleReminderRun(models.Model):
+    """Observability record for one execution of a reminder slot."""
+
+    slot = models.CharField("نوبت", max_length=20, choices=BaleReminder.SLOTS)
+    day = models.DateField("تاریخ")
+    started = models.DateTimeField("شروع", default=timezone.now)
+    finished = models.DateTimeField("پایان", null=True, blank=True)
+    dry_run = models.BooleanField("اجرای آزمایشی", default=False)
+    eligible = models.PositiveIntegerField("واجد شرایط", default=0)
+    sent = models.PositiveIntegerField("موفق", default=0)
+    failed = models.PositiveIntegerField("ناموفق", default=0)
+    skipped = models.PositiveIntegerField("رد شده", default=0)
+    blocked = models.PositiveIntegerField("ربات بسته", default=0)
+    note = models.CharField("یادداشت", max_length=200, blank=True)
+    class Meta:
+        db_table = "ok_bale_runs"
+        ordering = ["-started"]
+        verbose_name = "اجرای یادآوری بله"
+        indexes = [models.Index(fields=["slot", "day"])]
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +443,7 @@ class MemberTitle(models.Model):
         ordering = ["-created"]
         verbose_name = "عنوان عضو"
         indexes = [
-            models.Index(fields=["kind", "week_start"]),
-            models.Index(fields=["actor", "kind"]),
-            models.Index(fields=["team", "kind", "week_start"]),
+            models.Index(fields=["kind", "week_start"], name="ok_member_t_kind_week_idx"),
+            models.Index(fields=["actor", "kind"], name="ok_member_t_actor_kind_idx"),
+            models.Index(fields=["team", "kind", "week_start"], name="ok_member_t_team_kind_week_idx"),
         ]

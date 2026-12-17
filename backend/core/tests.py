@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Growth, Post, Vote, Comment, Inbox, Preference, File, UploadUsage
+from .models import User, Growth, Post, Vote, Comment, Inbox, Preference, File, UploadUsage, PostView, AuditEvent
 from .hashers import LegacyScryptHasher
 from . import attendance
 
@@ -143,14 +143,19 @@ class ConnectedFlows(TestCase):
                                       {"file": SimpleUploadedFile("proof.txt", b"private file")}, format="multipart")
             self.assertEqual(upload.status_code, 200, upload.content)
             url = upload.json()["url"]
-            self.assertEqual(self.client.get(url).status_code, 200)
+            # FileResponse keeps the file handle open; close it so Windows can remove the temp folder.
+            downloaded = self.client.get(url)
+            self.assertEqual(downloaded.status_code, 200)
+            downloaded.close()
             stored = File.objects.get(pk=url.split("/")[-2])
             self.assertEqual(stored.size_bytes, len(b"private file"))
             self.assertGreaterEqual(stored.quota_bytes, stored.size_bytes)
             self.signin(self.peer)
             self.assertEqual(self.client.get(url).status_code, 403)
             self.signin(self.coach)
-            self.assertEqual(self.client.get(url).status_code, 200)
+            coach_download = self.client.get(url)
+            self.assertEqual(coach_download.status_code, 200)
+            coach_download.close()
             self.assertEqual(self.client.put("/api/profile/avatar/", [], format="json").status_code, 400)
             self.assertEqual(self.client.put("/api/growth/", [{"bad": "data"}], format="json").status_code, 400)
 
@@ -261,3 +266,95 @@ class ConnectedFlows(TestCase):
         self.assertIn("3 ساعت ورزش", ring)
         self.assertIn("50 صفحه", ring)
         self.assertNotIn("900", ring)
+
+    def test_admin_resets_member_password_and_revokes_their_sessions(self):
+        member_client = APIClient(enforce_csrf_checks=True)
+        token = member_client.get("/api/session/").json()["csrf"]
+        with patch("core.attendance.lookup", return_value={"status": "unavailable"}):
+            response = member_client.post("/api/login/", {"code": self.member.code, "password": "Test-only$Password83"},
+                                          format="json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(member_client.get("/api/state/").status_code, 200)
+
+        self.signin(self.admin)
+        new_password = "Admin-Set$Password94"
+        response = self.client.post(f"/api/admin/members/{self.member.code}/password/",
+                                    {"password": new_password}, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {"ok": True, "sessions_revoked": 1})
+        self.assertNotIn(new_password, response.content.decode())
+        self.member.refresh_from_db()
+        self.assertTrue(self.member.password.startswith("argon2$"))
+        self.assertTrue(self.member.check_password(new_password))
+        # The member's previous session is gone, while the admin's own session survives.
+        self.assertEqual(member_client.get("/api/state/").status_code, 403)
+        self.assertEqual(self.client.get("/api/state/").status_code, 200)
+        self.assertTrue(AuditEvent.objects.filter(action="password_reset", target=self.member.code).exists())
+
+    def test_admin_password_reset_guards(self):
+        other_admin = User.objects.create_user("90003", "Test-only$Password83", name="ادمین دوم", is_admin=True)
+        self.signin(self.admin)
+        url = "/api/admin/members/{}/password/"
+        # A member may not call the admin endpoint at all.
+        member_client = APIClient(enforce_csrf_checks=True)
+        token = member_client.get("/api/session/").json()["csrf"]
+        with patch("core.attendance.lookup", return_value={"status": "unavailable"}):
+            member_client.post("/api/login/", {"code": self.peer.code, "password": "Test-only$Password83"},
+                               format="json", HTTP_X_CSRFTOKEN=token)
+        token = member_client.cookies["csrftoken"].value
+        self.assertEqual(member_client.post(url.format(self.member.code), {"password": "Member-Try$Password74"},
+                                            format="json", HTTP_X_CSRFTOKEN=token).status_code, 403)
+        # Self-reset and another admin are refused.
+        self.assertEqual(self.client.post(url.format(self.admin.code), {"password": "Admin-Set$Password94"},
+                                          format="json").status_code, 403)
+        self.assertEqual(self.client.post(url.format(other_admin.code), {"password": "Admin-Set$Password94"},
+                                          format="json").status_code, 403)
+        # Weak, numeric and unknown targets are rejected without touching the stored hash.
+        before = self.member.password
+        for password in ("short", "271271271271"):
+            response = self.client.post(url.format(self.member.code), {"password": password}, format="json")
+            self.assertEqual(response.status_code, 400, (password, response.content))
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.password, before)
+        self.assertEqual(self.client.post(url.format("99999"), {"password": "Admin-Set$Password94"},
+                                          format="json").status_code, 404)
+        self.assertFalse(AuditEvent.objects.filter(action="password_reset").exists())
+
+    def test_post_views_count_unique_members_only(self):
+        post = Post.objects.create(actor=self.member, payload={"title": "عنوان", "text": "متن", "type": "شخصی"})
+        other = Post.objects.create(actor=self.peer, payload={"title": "دیگر", "text": "متن", "type": "شخصی"})
+        self.signin()
+        url = "/api/posts/" + post.id + "/view/"
+        first = self.client.post(url, {}, format="json")
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(first.json(), {"views": 1, "viewed": True})
+        # Repeating the request never increments the counter again.
+        self.assertEqual(self.client.post(url, {}, format="json").json()["views"], 1)
+        self.assertEqual(PostView.objects.filter(post=post).count(), 1)
+        # Another member is a distinct viewer.
+        PostView.objects.create(post=post, actor=self.peer)
+        rows = {row["id"]: row for row in self.client.get("/api/posts/").json()["results"]}
+        self.assertEqual(rows[post.id]["views"], 2)
+        self.assertTrue(rows[post.id]["viewed"])
+        self.assertFalse(rows[other.id]["viewed"])
+        self.assertEqual(rows[other.id]["views"], 0)
+        # Guests and removed posts are not viewable.
+        self.assertIn(APIClient().post(url, {}, format="json").status_code, (401, 403))
+        from .models import RemovedPost
+        RemovedPost.objects.create(post=other, moderator=self.admin)
+        self.assertEqual(self.client.post("/api/posts/" + other.id + "/view/", {}, format="json").status_code, 404)
+
+    def test_comment_payload_has_author_text_and_time(self):
+        post = Post.objects.create(actor=self.member, payload={"title": "عنوان", "text": "متن", "type": "شخصی"})
+        self.signin(self.peer)
+        response = self.client.post(f"/api/posts/{post.id}/comments/", {"text": "دیدگاه تازه"}, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        created = response.json()
+        self.assertEqual(created["name"], self.peer.name)
+        self.assertEqual(created["text"], "دیدگاه تازه")
+        self.assertIn("T", created["createdAt"])
+        rows = self.client.get(f"/api/posts/{post.id}/comments/").json()
+        self.assertEqual(rows[-1]["id"], created["id"])
+        self.assertIn("createdAt", rows[-1])
+        feed = self.client.get("/api/posts/?id=" + post.id).json()["results"]
+        self.assertEqual(feed[0]["comments"], 1)
