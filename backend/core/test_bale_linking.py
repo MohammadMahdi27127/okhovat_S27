@@ -253,24 +253,130 @@ class BaleLinkPreflightCommandTests(TestCase):
 
 
 class BaleWebhookCommandTests(TestCase):
+    ENV = dict(BALE_WEBHOOK_SECRET=SECRET, BALE_BOT_TOKEN="bot-token-value", BALE_BOT_USERNAME="testbot")
+
+    def run_command(self, *args, api_result=(True, {"ok": True, "result": True})):
+        from django.core.management import call_command
+        from io import StringIO
+
+        out = StringIO()
+        with override_settings(**self.ENV):
+            with patch("core.bale.call_api", return_value=api_result) as api:
+                call_command("bale_webhook", *args, stdout=out)
+        return out.getvalue(), api
+
     def test_register_never_prints_the_secret(self):
+        printed, api = self.run_command("register", "--url", "https://example.com",
+                                        api_result=(True, {"ok": True, "result": {}}))
+        payload = api.call_args
+        self.assertEqual(payload[0][0], "setWebhook")
+        self.assertEqual(payload[0][1]["url"],
+                         f"https://example.com/api/bale/webhook/{SECRET}/")
+        self.assertNotIn(SECRET, printed)
+        self.assertIn("***", printed)
+        self.assertNotIn("bot-token-value", printed)
+
+    def test_register_accepts_boolean_result(self):
+        # Bale answers setWebhook with result: true; this used to crash.
+        printed, _ = self.run_command("register", "--url", "https://example.com")
+        self.assertIn('"action": "register"', printed)
+        self.assertIn('"ok": true', printed)
+        self.assertNotIn(SECRET, printed)
+
+    def test_register_reports_pending_count_from_dict_result(self):
+        printed, _ = self.run_command("register", "--url", "https://example.com",
+                                      api_result=(True, {"ok": True, "result": {"pending_update_count": 3}}))
+        self.assertIn('"pending_update_count": 3', printed)
+
+    def test_register_reports_success_without_any_result_payload(self):
+        printed, _ = self.run_command("register", "--url", "https://example.com",
+                                      api_result=(True, {"ok": True}))
+        self.assertIn('"action": "register"', printed)
+        self.assertIn('"pending_update_count": null', printed)
+
+    def test_register_api_error_raises_and_prints_nothing_secret(self):
         from django.core.management import call_command
         from django.core.management.base import CommandError
         from io import StringIO
 
-        with override_settings(BALE_WEBHOOK_SECRET=SECRET, BALE_BOT_TOKEN="bot-token-value",
-                               BALE_BOT_USERNAME="testbot"):
-            out = StringIO()
-            with patch("core.bale.call_api", return_value=(True, {"ok": True, "result": {}})) as api:
-                call_command("bale_webhook", "register", "--url", "https://example.com", stdout=out)
-            payload = api.call_args
-            self.assertEqual(payload[0][0], "setWebhook")
-            self.assertEqual(payload[0][1]["url"],
-                             f"https://example.com/api/bale/webhook/{SECRET}/")
-            printed = out.getvalue()
-            self.assertNotIn(SECRET, printed)
-            self.assertIn("***", printed)
-            self.assertNotIn("bot-token-value", printed)
+        out = StringIO()
+        with override_settings(**self.ENV):
+            with patch("core.bale.call_api", return_value=(False, {"error": "bad token"})):
+                with self.assertRaises(CommandError):
+                    call_command("bale_webhook", "register", "--url", "https://example.com", stdout=out)
+        self.assertNotIn(SECRET, out.getvalue())
+
+    def test_status_reads_real_webhook_info(self):
+        printed, api = self.run_command(
+            "status",
+            api_result=(True, {"ok": True, "result": {
+                "url": f"https://example.com/api/bale/webhook/{SECRET}/",
+                "pending_update_count": 7, "last_error_date": 1700000000,
+                "last_error_message": "connection refused",
+            }}),
+        )
+        self.assertEqual(api.call_args[0][0], "getWebhookInfo")
+        self.assertIn('"pending_update_count": 7', printed)
+        self.assertIn('"last_error_date": 1700000000', printed)
+        self.assertIn('"last_error_message": "connection refused"', printed)
+        self.assertIn("https://example.com/api/bale/webhook/***/", printed)
+        self.assertNotIn(SECRET, printed)
+
+    def test_status_tolerates_boolean_result(self):
+        printed, _ = self.run_command("status", api_result=(True, {"ok": True, "result": True}))
+        self.assertIn('"action": "status"', printed)
+        self.assertIn('"url": ""', printed)
+
+    def test_status_never_prints_a_full_url_when_secret_is_unset(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        out = StringIO()
+        with override_settings(BALE_WEBHOOK_SECRET="", BALE_BOT_TOKEN="bot-token-value"):
+            with patch("core.bale.call_api", return_value=(True, {"ok": True, "result": {
+                    "url": "https://example.com/api/bale/webhook/legacy-secret-value/"}})):
+                call_command("bale_webhook", "status", stdout=out)
+        printed = out.getvalue()
+        self.assertNotIn("legacy-secret-value", printed)
+        self.assertIn("https://example.com/api/bale/webhook/***/", printed)
+
+    def test_status_api_error_raises(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        with override_settings(**self.ENV):
+            with patch("core.bale.call_api", return_value=(False, {"error": "unreachable"})):
+                with self.assertRaises(CommandError):
+                    call_command("bale_webhook", "status")
+
+    def test_verify_matches_registered_url(self):
+        printed, _ = self.run_command(
+            "verify", "--url", "https://example.com",
+            api_result=(True, {"ok": True, "result": {
+                "url": f"https://example.com/api/bale/webhook/{SECRET}/"}}),
+        )
+        self.assertIn('"ok": true', printed)
+        self.assertNotIn(SECRET, printed)
+
+    def test_verify_rejects_a_different_registered_url(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from io import StringIO
+
+        out = StringIO()
+        with override_settings(**self.ENV):
+            with patch("core.bale.call_api", return_value=(True, {"ok": True, "result": {
+                    "url": "https://other.example.com/api/bale/webhook/other-secret-value/"}})):
+                with self.assertRaises(CommandError):
+                    call_command("bale_webhook", "verify", "--url", "https://example.com", stdout=out)
+        printed = out.getvalue()
+        self.assertNotIn("other-secret-value", printed)
+        self.assertIn("https://other.example.com/api/bale/webhook/***/", printed)
+
+    def test_remove_accepts_boolean_result(self):
+        printed, api = self.run_command("remove", api_result=(True, {"ok": True, "result": True}))
+        self.assertEqual(api.call_args[0][0], "deleteWebhook")
+        self.assertIn('"action": "remove"', printed)
 
     def test_missing_token_fails_cleanly(self):
         from django.core.management import call_command

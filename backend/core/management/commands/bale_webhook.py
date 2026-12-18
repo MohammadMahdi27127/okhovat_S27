@@ -10,6 +10,8 @@ The bot token and the URL secret segment are never written to stdout/stderr.
 """
 
 import json
+import re
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -17,12 +19,34 @@ from django.core.management.base import BaseCommand, CommandError
 from core import bale as bale_client
 from core import bale_linking as linking
 
+WEBHOOK_PATH = re.compile(r"(/api/bale/webhook/)[^/\s]+")
 
-def redact(url):
-    """Replace the secret path segment with a fixed placeholder."""
-    if not settings.BALE_WEBHOOK_SECRET:
-        return url
-    return url.replace(settings.BALE_WEBHOOK_SECRET, "***")
+
+def result_dict(data):
+    """Bale returns ``result: true`` for setWebhook/deleteWebhook and a dict for
+    getWebhookInfo; normalize to a dict so callers can always use .get()."""
+    result = (data or {}).get("result")
+    return result if isinstance(result, dict) else {}
+
+
+def redact(value):
+    """Never show the webhook secret.
+
+    Masks the configured secret wherever it appears and always masks the path
+    segment after /api/bale/webhook/ (covers a secret no longer configured).
+    When nothing identifies a secret, only the origin is kept.
+    """
+    value = str(value or "")
+    if not value:
+        return ""
+    secret = settings.BALE_WEBHOOK_SECRET
+    if secret:
+        value = value.replace(secret, "***")
+    value, masked = WEBHOOK_PATH.subn(r"\1***", value)
+    if secret or masked:
+        return value
+    parts = urlsplit(value)
+    return f"{parts.scheme}://{parts.netloc}/***" if parts.netloc else "***"
 
 
 def expected_url(base=None):
@@ -53,22 +77,25 @@ class Command(BaseCommand):
             ok, data = bale_client.call_api("setWebhook", {"url": url})
             if not ok:
                 raise CommandError(f"setWebhook failed: {data.get('error')}")
+            # setWebhook's result is usually ``true``; success is reported from
+            # this call alone and never depends on a follow-up getWebhookInfo.
             self.stdout.write(json.dumps({
                 "ok": True, "action": "register",
                 "url": redact(url),
-                "pending_update_count": data.get("result", {}).get("pending_update_count"),
+                "pending_update_count": result_dict(data).get("pending_update_count"),
             }, ensure_ascii=False))
         elif action == "verify":
             url = expected_url(options["url"])
             ok, data = self._status()
-            current = (data.get("result") or {}).get("url") or ""
+            result = result_dict(data)
+            current = str(result.get("url") or "")
             matches = ok and current.rstrip("/") == url.rstrip("/")
             self.stdout.write(json.dumps({
                 "ok": matches, "action": "verify",
                 "expected": redact(url),
                 "registered": redact(current),
-                "pending_update_count": (data.get("result") or {}).get("pending_update_count"),
-                "last_error_date": (data.get("result") or {}).get("last_error_date"),
+                "pending_update_count": result.get("pending_update_count"),
+                "last_error_date": result.get("last_error_date"),
             }, ensure_ascii=False))
             if not matches:
                 raise CommandError("Registered webhook URL does not match the expected URL.")
@@ -82,13 +109,13 @@ class Command(BaseCommand):
         ok, data = bale_client.call_api("getWebhookInfo")
         if not ok:
             raise CommandError(f"getWebhookInfo failed: {data.get('error')}")
-        result = data.get("result") or {}
+        result = result_dict(data)
         self.stdout.write(json.dumps({
             "ok": True, "action": "status",
-            "url": redact(str(result.get("url") or "")),
+            "url": redact(result.get("url")),
             "has_custom_certificate": result.get("has_custom_certificate"),
             "pending_update_count": result.get("pending_update_count"),
             "last_error_date": result.get("last_error_date"),
-            "last_error_message": str(result.get("last_error_message") or "")[:200],
+            "last_error_message": redact(str(result.get("last_error_message") or ""))[:200],
         }, ensure_ascii=False))
         return ok, data
