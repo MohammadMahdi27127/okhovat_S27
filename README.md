@@ -141,12 +141,14 @@ python manage.py reset_member_password --code NUMERIC_CODE
 
 ## یادآوری‌های بله
 
-ربات یادآوری بله داخل خود پروژه اجرا می‌شود و کاربران را از دیتابیس اصلی می‌خواند (`User.bale_id`، `AuditEvent` ورود، `Growth` و پست رشد). چهار نوبت روزانه به وقت تهران: ۱۰:۰۰ و ۱۲:۰۰ یادآوری انتشار پست رشد برای اعضای عادی، ۲۰:۰۰ و ۲۲:۰۰ یادآوری غیرفعالی برای کسانی که آن روز نه وارد شده‌اند و نه رشد ثبت کرده‌اند. ارسال تا وقتی `BALE_ENABLED=False` است خاموش می‌ماند.
+ربات یادآوری بله داخل خود پروژه اجرا می‌شود و کاربران را از دیتابیس اصلی می‌خواند (`User.bale_id`، `AuditEvent` ورود، `Growth` و پست رشد). چهار نوبت روزانه به وقت تهران: ۱۰:۰۰ و ۱۲:۰۰ یادآوری انتشار پست رشد برای اعضای عادی، ۲۰:۰۰ و ۲۲:۰۰ یادآوری غیرفعالی برای کسانی که آن روز نه وارد شده‌اند و نه رشد ثبت کرده‌اند. ارسال تا وقتی `BALE_ENABLED=False` است خاموش می‌ماند. شناسهٔ بله دستی وارد نمی‌شود؛ هر عضو از پروفایل با لینک عمیق و توکن تک‌مصرف حسابش را به ربات متصل می‌کند (`POST /api/bale/link/` و وب‌هوک `POST /api/bale/webhook/<secret>/`).
 
 ```bash
 python manage.py bale_status
 python manage.py bale_reminders --slot inactive_20 --preview
 python manage.py bale_reminders --slot inactive_20 --dry-run
+python manage.py bale_link_preflight
+python manage.py bale_webhook status
 ```
 
 جزئیات کامل (شرط واجدبودن، ضدتکرار، بازیابی پس از restart، تنظیمات و انتقال از ربات قدیمی) در [docs/BALE.md](docs/BALE.md).

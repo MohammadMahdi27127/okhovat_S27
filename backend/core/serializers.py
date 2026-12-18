@@ -144,7 +144,8 @@ class RoleInput(StrictSerializer):
     is_concerned_member = serializers.BooleanField(default=False)
     ring = serializers.CharField(max_length=120, allow_blank=True)
     team = serializers.CharField(max_length=120, allow_blank=True)
-    bale_id = serializers.CharField(max_length=100, allow_blank=True, default="")
+    # bale_id is intentionally absent: it changes only through the private
+    # chat-linking flow (POST/GET /api/bale/link/), never by hand.
 
 
 class AvatarInput(StrictSerializer):

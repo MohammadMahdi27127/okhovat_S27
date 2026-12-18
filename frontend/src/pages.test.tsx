@@ -430,6 +430,56 @@ describe('WorkgroupCard component', () => {
   });
 });
 
+describe('bale link card', () => {
+  function mockLink(state: 'unlinked' | 'pending' | 'linked', post?: object) {
+    vi.mocked(api).mockImplementation((async (path: string, method?: string) => {
+      if (path === 'bale/link/' && method === 'POST') return post ?? { link_url: 'https://ble.ir/testbot?start=raw-token', expires_in: 600 };
+      if (path === 'bale/link/') return { state };
+      if (path === 'bale/unlink/') return { ok: true, state: 'unlinked' };
+      return {};
+    }) as never);
+  }
+
+  it('offers connection to a member', async () => {
+    mockLink('unlinked');
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    expect(await screen.findByText('اتصال به ربات یادآوری اخوت')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'اتصال به بله' })).toBeInTheDocument();
+  });
+
+  it('offers connection to a coach as well', async () => {
+    mockLink('unlinked');
+    vi.mocked(useApp).mockReturnValue(context(true) as ReturnType<typeof useApp>);
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    expect(await screen.findByText('اتصال به ربات یادآوری اخوت')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'اتصال به بله' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'انتخاب حلقه' })).toBeInTheDocument();
+  });
+
+  it('requests a deep link and waits for confirmation when connecting', async () => {
+    mockLink('unlinked');
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'اتصال به بله' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('bale/link/', 'POST'));
+    expect(await screen.findByText('در انتظار تأیید در بله…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'انصراف' })).toBeInTheDocument();
+    expect(open).toHaveBeenCalledWith('https://ble.ir/testbot?start=raw-token', '_blank', 'noopener,noreferrer');
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the connected state and unlinks on demand', async () => {
+    mockLink('linked');
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    expect(await screen.findByText('متصل شد')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'قطع اتصال از بله' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'قطع اتصال از بله' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('bale/unlink/', 'POST'));
+    expect(await screen.findByRole('button', { name: 'اتصال به بله' })).toBeInTheDocument();
+  });
+});
+
 describe('WorkgroupCardsGrid component', () => {
   const mockCards = [
     { id: '1', team: 'آموزش', card_type: 'announcement', title: 'اطلاعیهٔ ۱', body: 'متن ۱' },

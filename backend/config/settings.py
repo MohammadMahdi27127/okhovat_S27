@@ -131,6 +131,15 @@ if BALE_ENABLED and not BALE_BOT_TOKEN:
     raise ValueError("BALE_ENABLED requires BALE_BOT_TOKEN")
 # Empty value means "use the default text" from core.bale_texts.
 BALE_MESSAGE_TEXTS = {slot: env("BALE_TEXT_" + slot.upper(), default="") for slot in BALE_REMINDER_SLOTS}
+# --- Bale account linking -------------------------------------------------------------
+# Deep-link username, path secret for the webhook URL, and token lifetime.
+BALE_BOT_USERNAME = env("BALE_BOT_USERNAME", default="recommendbot")
+BALE_WEBHOOK_SECRET = env("BALE_WEBHOOK_SECRET", default="")
+BALE_LINK_TTL_SECONDS = env.int("BALE_LINK_TTL_SECONDS", default=600)
+if not 60 <= BALE_LINK_TTL_SECONDS <= 3600:
+    raise ValueError("BALE_LINK_TTL_SECONDS must be between 60 and 3600")
+if BALE_WEBHOOK_SECRET and len(BALE_WEBHOOK_SECRET) < 32:
+    raise ValueError("BALE_WEBHOOK_SECRET must be at least 32 characters")
 LOGGING = {
     "version": 1, "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},

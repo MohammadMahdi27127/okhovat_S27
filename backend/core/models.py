@@ -56,6 +56,14 @@ class User(AbstractBaseUser):
         ordering = ["name", "code"]
         verbose_name = "کاربر"
         verbose_name_plural = "کاربران"
+        constraints = [
+            # Empty bale_id stays free-form; only real chat ids must be unique.
+            models.UniqueConstraint(
+                fields=["bale_id"],
+                condition=~models.Q(bale_id=""),
+                name="one_user_per_bale_id",
+            ),
+        ]
 
 
 class Growth(models.Model):
@@ -446,4 +454,27 @@ class MemberTitle(models.Model):
             models.Index(fields=["kind", "week_start"], name="ok_member_t_kind_week_idx"),
             models.Index(fields=["actor", "kind"], name="ok_member_t_actor_kind_idx"),
             models.Index(fields=["team", "kind", "week_start"], name="ok_member_t_team_kind_week_idx"),
+        ]
+
+
+class BaleLinkToken(models.Model):
+    """Single-use proof that the owner controls a private Bale chat.
+
+    Only the SHA-256 hash of the raw token is stored; the raw value exists
+    solely inside the deep link handed to the requesting browser.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="bale_link_tokens", verbose_name="کاربر")
+    token_hash = models.CharField("هش توکن", max_length=64, unique=True)
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    expires_at = models.DateTimeField("انقضا")
+    used_at = models.DateTimeField("مصرف‌شده", null=True, blank=True)
+
+    class Meta:
+        db_table = "ok_bale_link_tokens"
+        ordering = ["-created"]
+        verbose_name = "توکن اتصال بله"
+        verbose_name_plural = "توکن‌های اتصال بله"
+        indexes = [
+            models.Index(fields=["user", "used_at", "expires_at"], name="ok_bale_link_user_idx"),
         ]

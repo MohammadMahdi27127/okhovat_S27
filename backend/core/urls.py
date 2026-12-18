@@ -21,6 +21,8 @@ urlpatterns = [
     path("admin/members/", v.register), path("admin/members/<str:code>/suspend/", v.suspend),
     path("admin/members/<str:code>/password/", v.reset_member_password),
     path("admin/reports/", v.weekly), path("health/", v.health),
+    path("bale/link/", v.bale_link), path("bale/unlink/", v.bale_unlink),
+    path("bale/webhook/<str:secret>/", v.bale_webhook),
     # New landing cards & member titles
     path("landing/cards/", la.landing_cards),
     path("landing/card/", la.manage_landing_card),

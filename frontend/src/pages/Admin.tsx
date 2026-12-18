@@ -83,7 +83,7 @@ export function AdminPage() {
     {passwordFor && <PasswordResetDialog member={passwordFor} close={() => setPasswordFor(null)} />}
     {editing && <Modal title={'دسترسی ' + editing.name} close={() => setEditing(null)}><SubmitForm onSubmit={async f => {
       await api('admin/members/' + editing.code + '/roles/', 'PUT', {
-        ring: f.get('ring'), team: f.get('team'), bale_id: f.get('bale_id'),
+        ring: f.get('ring'), team: f.get('team'),
         is_admin: f.get('is_admin') === 'on', is_coach: f.get('is_coach') === 'on',
         is_ring_leader: f.get('is_ring_leader') === 'on', is_workgroup_manager: f.get('is_workgroup_manager') === 'on',
         is_concerned_member: f.get('is_concerned_member') === 'on',
@@ -91,7 +91,6 @@ export function AdminPage() {
       setEditing(null); await restore(); toast('دسترسی ذخیره شد');
     }}>
       <Field label="حلقه" name="ring" value={editing.ring} /><Field label="کارگروه" name="team" value={editing.team} />
-      <Field label="شناسهٔ بله" name="bale_id" value={editing.bale_id || ''} />
       {([['is_admin', 'ادمین'], ['is_coach', 'مربی'], ['is_ring_leader', 'مسئول حلقه'], ['is_workgroup_manager', 'مسئول کارگروه'], ['is_concerned_member', 'عضو دغدغه‌مند']] as const).map(([key, label]) =>
         <label className="check" key={key}><input type="checkbox" name={key} defaultChecked={editing[key]} />{label}</label>)}
     </SubmitForm></Modal>}

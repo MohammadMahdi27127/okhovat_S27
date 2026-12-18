@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import hmac
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -20,11 +21,12 @@ from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from redis.exceptions import RedisError
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from . import models as m, serializers as s, attendance
+from . import bale_linking as linking
 from .storage import storage_dir, file_path, delete_file_and_release_quota
 from .security import CoachOnly, AdminOnly, require_csrf, check_login_rate
 from .assistant import periods, interpret
@@ -802,3 +804,53 @@ def rankings(request):
                        "activity": values["activity"],
                        "total": 2 * coach_score + 2 * (attendance_value or 0) + values["activity"]})
     return Response(sorted(result, key=lambda row: (-row["total"], row["name"])))
+
+
+# --- Bale account linking ----------------------------------------------------------------
+
+WEBHOOK_MAX_BYTES = 64 * 1024
+
+
+@api_view(["GET", "POST"])
+def bale_link(request):
+    """GET: safe link status. POST: mint a single-use deep-link token."""
+    if request.method == "GET":
+        return Response(linking.status_for(request.user))
+    if not linking.configured():
+        raise ValidationError("اتصال به ربات بله هنوز راه‌اندازی نشده است.")
+    raw = linking.create_link_token(request.user)
+    log.info("bale_link_token_issued actor=%s", request.user.pk)
+    return Response({
+        "link_url": linking.deep_link(raw),
+        "expires_in": settings.BALE_LINK_TTL_SECONDS,
+    })
+
+
+@api_view(["POST"])
+def bale_unlink(request):
+    linking.unlink(request.user)
+    audit(request.user, "bale_unlinked")
+    return Response({"ok": True, "state": "unlinked"})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def bale_webhook(request, secret):
+    """Bale Update receiver; authenticated only by the random path secret."""
+    expected = settings.BALE_WEBHOOK_SECRET
+    if not expected or not hmac.compare_digest(str(secret), expected):
+        return Response({"detail": "پیدا نشد."}, status=404)
+    # No session, no user throttle: Bale may deliver bursts of unrelated updates.
+    try:
+        length = int(request.META.get("CONTENT_LENGTH") or 0)
+    except ValueError:
+        length = 0
+    if length > WEBHOOK_MAX_BYTES or len(request.body) > WEBHOOK_MAX_BYTES:
+        return Response({"detail": "درخواست بزرگ است."}, status=413)
+    try:
+        update = json.loads(request.body)
+    except ValueError:
+        return Response({"detail": "بدنهٔ درخواست معتبر نیست."}, status=400)
+    linking.handle_update(update)
+    return Response({"ok": True})

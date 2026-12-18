@@ -1,9 +1,95 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../api';
 import { useApp } from '../context';
 import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title, RingRanking, AttendanceCard } from '../components';
+
+type BaleLinkState = { state?: 'unlinked' | 'pending' | 'linked'; expires_in?: number };
+
+function BaleLinkCard({ toast }: { toast: (message: string) => void }) {
+  const [status, setStatus] = useState<BaleLinkState | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [polling, setPolling] = useState(false);
+
+  const stop = useCallback(() => { setPolling(false); setLinkUrl(''); }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api<BaleLinkState>('bale/link/')
+      .then(next => { if (alive) { setStatus(next); if (next.state === 'pending') setPolling(true); } })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!polling) return;
+    let cancelled = false;
+    const id = setInterval(async () => {
+      try {
+        const next = await api<BaleLinkState>('bale/link/');
+        if (cancelled) return;
+        setStatus(next);
+        if (next.state === 'linked') { stop(); toast('حساب به ربات یادآوری بله متصل شد'); }
+        else if (next.state === 'unlinked') { stop(); toast('توکن اتصال منقضی شد؛ دوباره تلاش کنید.'); }
+      } catch { /* transient network error: keep polling */ }
+    }, 2500);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [polling, stop, toast]);
+
+  async function connect() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await api<{ link_url: string; expires_in: number }>('bale/link/', 'POST');
+      setLinkUrl(result.link_url);
+      setStatus({ state: 'pending', expires_in: result.expires_in });
+      setPolling(true);
+      const popup = window.open(result.link_url, '_blank', 'noopener,noreferrer');
+      if (!popup) toast('پنجرهٔ بله باز نشد؛ از لینک زیر استفاده کنید.');
+    } catch (e) { toast((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function unlink() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api('bale/unlink/', 'POST');
+      stop();
+      setStatus({ state: 'unlinked' });
+      toast('اتصال قطع شد');
+    } catch (e) { toast((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  function cancel() {
+    stop();
+    setStatus({ state: 'unlinked' });
+    toast('اتصال لغو شد؛ توکن تا چند دقیقه دیگر باطل می‌شود.');
+  }
+
+  if (failed) return null;
+  if (!status) return <Reveal className="card bale-link-card"><h2>اتصال به ربات یادآوری اخوت</h2><p className="muted">در حال بررسی وضعیت اتصال…</p></Reveal>;
+
+  return <Reveal className="card bale-link-card">
+    <h2>اتصال به ربات یادآوری اخوت {status.state === 'linked' && <span className="badge">متصل شد</span>}</h2>
+    {status.state === 'linked' ? <>
+      <p>حساب شما به ربات یادآوری بله متصل است؛ یادآوری‌های روزانه در بله برایت ارسال می‌شود.</p>
+      <button className="btn soft" disabled={busy} onClick={unlink}>{busy ? 'در حال قطع اتصال…' : 'قطع اتصال از بله'}</button>
+    </> : status.state === 'pending' ? <>
+      <p>پنجرهٔ بله باز شد. در چت ربات، دکمهٔ شروع را بزن تا حسابت متصل شود.</p>
+      {linkUrl && <p><a className="link" href={linkUrl} target="_blank" rel="noopener noreferrer">باز کردن دوبارهٔ لینک اتصال</a></p>}
+      <p className="muted" role="status">در انتظار تأیید در بله…</p>
+      <div className="row"><button className="btn soft" onClick={cancel}>انصراف</button></div>
+    </> : <>
+      <p>با اتصال حساب، یادآوری‌های روزانهٔ اخوت در بله برایت ارسال می‌شود.</p>
+      <button className="btn gold" disabled={busy} onClick={connect}>{busy ? 'در حال ساخت لینک…' : 'اتصال به بله'}</button>
+    </>}
+  </Reveal>;
+}
 
 export function ProfilePage() {
   const { user, data, attendance, refresh, logout, toast } = useApp();
@@ -65,6 +151,7 @@ export function ProfilePage() {
         {data.messages.some(m => !m.seen) && <button className="btn soft" onClick={async () => { try { await api('messages/read/', 'POST'); await refresh(); } catch (e) { toast((e as Error).message); } }}>خواندم</button>}
       </Reveal>
     </>}
+    <BaleLinkCard toast={toast} />
     <div className="profile-tools"><button className="link" onClick={() => setPassword(true)}>تغییر رمز عبور</button>{user.is_admin && <Link className="btn soft" to="/admin/reports/">مدیریت سایت</Link>}</div>
     {plan && <PlanDialog close={() => setPlan(false)} />}
     {password && <Modal title="تغییر رمز عبور" close={() => setPassword(false)}><SubmitForm onSubmit={async f => {

@@ -12,5 +12,6 @@ limit_request_fields = 50
 limit_request_field_size = 8190
 accesslog = "-"
 errorlog = "-"
-# Deliberately exclude query strings and request bodies from access logs.
-access_log_format = '%(h)s %(m)s %(U)s %(s)s %(L)s'
+# Exclude query strings, request bodies and URL paths: the Bale webhook URL
+# embeds a secret path segment that must never reach the access log.
+access_log_format = '%(h)s %(m)s %(s)s %(L)s %(b)s'

@@ -25,6 +25,32 @@ def configured():
     return bool(settings.BALE_ENABLED and settings.BALE_BOT_TOKEN)
 
 
+def call_api(method, payload=None):
+    """One-shot bot-API call for admin commands (webhook register/status/remove).
+
+    Returns ``(ok, data)``. The token and payload values are never logged.
+    """
+    if not settings.BALE_BOT_TOKEN:
+        return False, {"error": "bale_no_token"}
+    try:
+        response = requests.post(_endpoint() + "/" + method, json=payload or {},
+                                 timeout=settings.BALE_TIMEOUT)
+    except requests.RequestException as exc:
+        log.warning("bale_api network_error method=%s kind=%s", method, type(exc).__name__)
+        return False, {"error": "network:" + type(exc).__name__}
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if response.status_code == 200 and data.get("ok"):
+        return True, data
+    description = str(data.get("description") or "")[:200]
+    log.warning("bale_api failed method=%s status=%s code=%s desc=%s",
+                method, response.status_code, data.get("error_code"), description)
+    return False, {"error": description or f"http_{response.status_code}",
+                   "error_code": data.get("error_code")}
+
+
 def _endpoint():
     return settings.BALE_API_BASE.rstrip("/") + "/bot" + settings.BALE_BOT_TOKEN
 
