@@ -157,7 +157,7 @@ details[open] summary{margin-bottom:20px}
 .task{display:flex;gap:10px;padding:13px 0;align-items:start;border-bottom:1px solid var(--line)}
 .task input{width:17px;height:17px;accent-color:var(--green);flex-shrink:0}
 .task small{display:block;margin-top:7px}
-.growth-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.growth-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px}
 .growth-tile{padding:20px;background:var(--cream);border:1px solid var(--line);border-radius:14px}
 .growth-tile label{font-size:13px;font-weight:500;display:block;margin:8px 0 12px}
 .growth-tile input{background:var(--surface);font-size:20px;max-width:120px}

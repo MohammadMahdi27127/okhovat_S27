@@ -4,7 +4,7 @@ import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocat
 import { AnimatePresence, motion } from 'framer-motion';
 import { AppProvider, useApp } from './context';
 import { Icon, Loading } from './components';
-import { HomePage, LoginPage, ProfilePage, GrowthPage, NewPostPage, PostsPage, ChatPage, NotificationsPage, CoachPage, AdminPage, ForgotPage } from './pages';
+import { HomePage, LoginPage, ProfilePage, GrowthPage, NewPostPage, PostsPage, ChatPage, NotificationsPage, CoachPage, AdminPage, ReportsPage, ForgotPage } from './pages';
 import './legacy.css';
 import './styles.css';
 
@@ -57,14 +57,15 @@ function Tour() {
   </section></div>;
 }
 function Layout() {
-  const { user, data, error, toast } = useApp();
+  const { user, data, error, toast, reports } = useApp();
   const [menu, setMenu] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
   const location = useLocation();
   useEffect(() => { document.body.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('theme', dark ? 'dark' : 'light'); }, [dark]);
   useEffect(() => { setMenu(false); window.scrollTo(0, 0); }, [location.pathname]);
   const coachNav = [navigation[0], navigation[1], { path: '/coach/', label: 'پنل نظارتی', icon: 'users' }, navigation[3]];
-  const entries = user?.is_coach ? coachNav : navigation;
+  const reportNav = reports.length ? [{ path: '/reports/', label: 'گزارش‌ها', icon: 'study' }] : [];
+  const entries = [...(user?.is_coach ? coachNav : navigation), ...reportNav];
   const title = [...entries, { path: '/chat/', label: 'همراه اخوت' }, { path: '/login/', label: 'ورود به اخوت' }].find(n => n.path === location.pathname)?.label || 'اخوت';
   const unread = data?.messages.some(m => !m.seen);
   const navLink = (entry: { path: string; label: string; icon: string }, mobile = false) =>
@@ -112,6 +113,7 @@ function App() {
     <Route element={<Guard />}><Route path="posts/" element={<PostsPage />} /><Route path="posts/new/" element={<NewPostPage />} />
       <Route path="growth/" element={<GrowthPage />} /><Route path="profile/" element={<ProfilePage />} /><Route path="chat/" element={<ChatPage />} />
       <Route path="notifications/" element={<NotificationsPage />} /><Route path="reels/" element={<div className="card">به‌زودی فعال می‌شود</div>} />
+      <Route path="reports/" element={<ReportsPage />} />
     </Route>
     <Route element={<Guard role="coach" />}><Route path="coach/" element={<CoachPage />} /></Route>
     <Route element={<Guard role="admin" />}><Route path="admin/reports/" element={<AdminPage />} /></Route>

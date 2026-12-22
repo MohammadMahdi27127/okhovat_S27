@@ -25,7 +25,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError, PermissionDenied
-from . import models as m, serializers as s, attendance
+from . import models as m, serializers as s, attendance, reports
 from . import bale_linking as linking
 from .storage import storage_dir, file_path, delete_file_and_release_quota
 from .security import CoachOnly, AdminOnly, require_csrf, check_login_rate
@@ -71,6 +71,9 @@ def session(request):
     return Response({
         "user": s.UserOutput(user).data if active else None,
         "attendance": request.session.get("attendance") if active else None,
+        "reports": ([{"responsibility": role, "group": group,
+                      "label": reports.RESPONSIBILITIES.get(role, role)}
+                     for role, group in reports.roles_for(user)] if active else []),
         "csrf": get_token(request),
     })
 
@@ -205,12 +208,12 @@ def growth(request):
         m.User.objects.select_for_update().get(pk=request.user.pk)
         m.Growth.objects.update_or_create(
             actor=request.user, day=data["day"],
-            defaults={"sport": data["sport"], "reading": data["reading"], "payload": payload},
+            defaults={"sport": data["sport"], "study": data["study"], "reading": data["reading"], "payload": payload},
         )
         if data["publish"]:
             public = {
                 "type": "رشد فردی", "title": "گزارش رشد · " + data["dateJalali"],
-                "text": f'{data["sport"]:g} ساعت ورزش و {data["reading"]} صفحه مطالعه' +
+                "text": f'{data["sport"]:g} ساعت ورزش، {data["study"]:g} ساعت درس و {data["reading"]} صفحه مطالعه' +
                         (" · " + data["skillTitle"] if data["skillTitle"] else ""),
                 "growthDay": data["day"].isoformat(),
             }
@@ -804,6 +807,67 @@ def rankings(request):
                        "activity": values["activity"],
                        "total": 2 * coach_score + 2 * (attendance_value or 0) + values["activity"]})
     return Response(sorted(result, key=lambda row: (-row["total"], row["name"])))
+
+
+# --- Role-based group reports ------------------------------------------------------------
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def report_scope(request, responsibility):
+    """Resolve and authorize the (responsibility, group) pair for this request."""
+    group = (request.query_params.get("group") or "").strip()
+    reports.require_manager(request.user, responsibility, group)
+    start, end = reports.parse_range(request.query_params)
+    return group, start, end
+
+
+@api_view(["GET"])
+def report_data(request, responsibility):
+    group, start, end = report_scope(request, responsibility)
+    return Response(reports.build(responsibility, group, start, end))
+
+
+@api_view(["GET"])
+def report_export(request, responsibility):
+    group, start, end = report_scope(request, responsibility)
+    result = reports.build(responsibility, group, start, end)
+    workbook = reports.build_workbook(responsibility, result, group, start, end)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    filename = f"report-{responsibility}-{start.isoformat()}-{end.isoformat()}.xlsx"
+    audit(request.user, "report_exported", f"{responsibility}:{group}")
+    return FileResponse(buffer, as_attachment=True, filename=filename, content_type=XLSX_TYPE)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AdminOnly])
+def report_managers(request):
+    if request.method == "GET":
+        rows = [{
+            "id": item.id, "responsibility": item.responsibility,
+            "label": reports.RESPONSIBILITIES.get(item.responsibility, item.responsibility),
+            "group": item.group, "user": item.user_id, "name": item.user.name,
+        } for item in m.ReportManager.objects.select_related("user")]
+        return Response({"managers": rows,
+                         "responsibilities": [{"value": key, "label": label}
+                                              for key, label in m.REPORT_RESPONSIBILITIES]})
+    data = validated(s.ReportManagerInput, request)
+    target = get_object_or_404(m.User, pk=data["code"], is_active=True)
+    item, created = m.ReportManager.objects.update_or_create(
+        responsibility=data["responsibility"], group=data["group"], defaults={"user": target})
+    audit(request.user, "report_manager_set", f'{data["responsibility"]}:{data["group"]}')
+    return Response({"id": item.id}, status=201 if created else 200)
+
+
+@api_view(["DELETE"])
+@permission_classes([AdminOnly])
+def report_manager_detail(request, rid):
+    item = get_object_or_404(m.ReportManager, pk=rid)
+    item.delete()
+    audit(request.user, "report_manager_removed", rid)
+    return Response({"ok": True})
 
 
 # --- Bale account linking ----------------------------------------------------------------

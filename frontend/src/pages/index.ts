@@ -8,3 +8,4 @@ export { ChatPage } from './Chat';
 export { NotificationsPage } from './Notifications';
 export { CoachPage } from './Coach';
 export { AdminPage } from './Admin';
+export { ReportsPage } from './Reports';

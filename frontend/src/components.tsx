@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, ReactNode, FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, Newspaper, Plus, Bell, Moon, Sun, LogOut, Heart, MessageCircle, Bookmark, Send, Star, Users, Trash2, X, Check, Upload, Play, ArrowRight, Search, Camera, BookOpen, Dumbbell, Sprout, CircleHelp, Eye, EyeOff } from 'lucide-react';
+import { Home, Newspaper, Plus, Bell, Moon, Sun, LogOut, Heart, MessageCircle, Bookmark, Send, Star, Users, Trash2, X, Check, Upload, Play, ArrowRight, Search, Camera, BookOpen, Dumbbell, Sprout, CircleHelp, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { useApp } from './context';
 import { api, upload } from './api';
 
 const glyphs = { home: Home, posts: Newspaper, new: Plus, bell: Bell, moon: Moon, sun: Sun, logout: LogOut,
   heart: Heart, comment: MessageCircle, bookmark: Bookmark, send: Send, star: Star, users: Users,
   trash: Trash2, close: X, check: Check, upload: Upload, play: Play, arrow: ArrowRight, search: Search,
-  camera: Camera, book: BookOpen, sport: Dumbbell, growth: Sprout, help: CircleHelp,
+  camera: Camera, book: BookOpen, sport: Dumbbell, study: GraduationCap, growth: Sprout, help: CircleHelp,
   eye: Eye, eyeOff: EyeOff };
 const assets: Record<string, string> = { growth: 'growth', sport: 'dumbbell', book: 'reading', profile: 'profile',
   support: 'support', plans: 'plans', sleep: 'sleep', game: 'game', social: 'social', leisureSport: 'leisure-sport' };

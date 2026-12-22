@@ -57,6 +57,12 @@ dialog { max-height:85dvh; overflow:auto; }
 .coach-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .card + .card { margin-top:20px; }
 .report-scroll { overflow-x:auto; }
+.report-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin:20px 0; }
+.report-card { display:flex; flex-direction:column; gap:8px; padding:18px 20px; }
+.report-card span { font-size:12px; color:var(--muted-readable); }
+.report-card strong { font-size:22px; color:var(--green-dark); }
+.report-scroll table th, .report-scroll table td { white-space:nowrap; }
+@media (max-width:600px) { .report-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 table { width:100%; border-collapse:collapse; }
 th,td { padding:12px; text-align:right; border-bottom:1px solid var(--line); }
 .react-chat { display:flex; flex-direction:column; height:calc(100dvh - 130px); background:var(--cream); }

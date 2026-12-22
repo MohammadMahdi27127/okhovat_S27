@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
-import { api, AppState, Attendance, User } from './api';
+import { api, AppState, Attendance, ReportRole, User } from './api';
 
-type Session = { user: User | null; attendance: Attendance | null };
+type Session = { user: User | null; attendance: Attendance | null; reports: ReportRole[] };
 type ContextValue = Session & {
   data: AppState | null; loading: boolean; error: string;
   refresh: () => Promise<void>; restore: () => Promise<void>;
@@ -9,7 +9,7 @@ type ContextValue = Session & {
 };
 const Context = createContext<ContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session>({ user: null, attendance: null });
+  const [session, setSession] = useState<Session>({ user: null, attendance: null, reports: [] });
   const [data, setData] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,7 +31,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [message]);
   const logout = async () => {
     await api('logout/', 'POST');
-    setSession({ user: null, attendance: null });
+    setSession({ user: null, attendance: null, reports: [] });
     setData(null);
     location.assign('/login/');
   };

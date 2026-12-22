@@ -21,6 +21,11 @@ urlpatterns = [
     path("admin/members/", v.register), path("admin/members/<str:code>/suspend/", v.suspend),
     path("admin/members/<str:code>/password/", v.reset_member_password),
     path("admin/reports/", v.weekly), path("health/", v.health),
+    # Role-based group reports
+    path("reports/<str:responsibility>/export/", v.report_export),
+    path("reports/<str:responsibility>/", v.report_data),
+    path("admin/report-managers/", v.report_managers),
+    path("admin/report-managers/<str:rid>/", v.report_manager_detail),
     path("bale/link/", v.bale_link), path("bale/unlink/", v.bale_unlink),
     path("bale/webhook/<str:secret>/", v.bale_webhook),
     # New landing cards & member titles

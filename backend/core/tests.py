@@ -56,6 +56,44 @@ class ConnectedFlows(TestCase):
         self.assertEqual(Comment.objects.count(), 0)
         self.assertEqual(Growth.objects.count(), 1)
 
+    def test_growth_study_hours_flow(self):
+        self.signin()
+        # Create with a fractional study value; it lands on the column and the stored payload.
+        response = self.client.put("/api/growth/", dict(self.growth, study=1.5), format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        record = Growth.objects.get()
+        self.assertEqual(record.study, 1.5)
+        self.assertEqual(record.payload["study"], 1.5)
+        # The study value is returned to the client through the state response.
+        growth = self.client.get("/api/state/").json()["growth"]
+        self.assertEqual(growth[0]["study"], 1.5)
+        # Updating the same day replaces the value without creating a second row.
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study=2.25), format="json").status_code, 200)
+        record.refresh_from_db()
+        self.assertEqual(record.study, 2.25)
+        self.assertEqual(Growth.objects.count(), 1)
+        # Zero and the maximum allowed value are accepted.
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study=0), format="json").status_code, 200)
+        record.refresh_from_db()
+        self.assertEqual(record.study, 0)
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study=24), format="json").status_code, 200)
+        record.refresh_from_db()
+        self.assertEqual(record.study, 24)
+        # Negative and over-limit values are rejected without touching the stored row.
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study=-0.5), format="json").status_code, 400)
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study=24.5), format="json").status_code, 400)
+        self.assertEqual(self.client.put("/api/growth/", dict(self.growth, study="NaN"), format="json").status_code, 400)
+        record.refresh_from_db()
+        self.assertEqual(record.study, 24)
+        # Records created before the field existed stay valid and read back as zero.
+        legacy = Growth.objects.create(actor=self.peer, day=timezone.localdate(),
+                                       sport=1, reading=20, payload={"sport": 1, "reading": 20})
+        self.assertEqual(legacy.study, 0)
+        # Omitting study entirely (old clients) is still accepted and defaults to zero.
+        Growth.objects.all().delete()
+        self.assertEqual(self.client.put("/api/growth/", self.growth, format="json").status_code, 200)
+        self.assertEqual(Growth.objects.get().study, 0)
+
     def test_authorization_and_role_independence(self):
         self.signin()
         self.assertEqual(self.client.get("/api/oversight/").status_code, 403)

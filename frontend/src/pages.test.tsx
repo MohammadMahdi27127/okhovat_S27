@@ -33,7 +33,7 @@ const user = {
 };
 function context(coach = false, growth: object[] = []) {
   return {
-    user: { ...user, is_coach: coach }, attendance: null, loading: false, error: '',
+    user: { ...user, is_coach: coach }, attendance: null, reports: [], loading: false, error: '',
     data: {
       growth, stats: { posts: 2, growth: 4, followers: 7, following: 3 },
       preferences: {}, messages: [], directory: [], archive: [], notifications: [],
@@ -70,6 +70,23 @@ describe('preserved profile and growth interactions', () => {
     render(<MemoryRouter><GrowthPage /></MemoryRouter>);
     expect(screen.getByRole('checkbox', { name: /گزارشم در پست‌ها منتشر شود/ })).toBeChecked();
     expect(screen.getByRole('button', { name: 'به‌روزرسانی گزارش امروز' })).toBeInTheDocument();
+  });
+  it('sends the study hours with the daily growth record', async () => {
+    render(<MemoryRouter><GrowthPage /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('درس'), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت رشد امروز' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('growth/', 'PUT', expect.objectContaining({ study: 1.5 })));
+  });
+  it('shows the study tile with numeric constraints and a default of zero', () => {
+    render(<MemoryRouter><GrowthPage /></MemoryRouter>);
+    const input = screen.getByLabelText('درس') as HTMLInputElement;
+    expect(input).toHaveAttribute('type', 'number');
+    expect(input).toHaveAttribute('min', '0');
+    expect(input).toHaveAttribute('max', '24');
+    expect(input).toHaveAttribute('step', '.25');
+    expect(input).toBeRequired();
+    expect(input).toHaveValue(0);
+    expect(input.closest('.growth-tile')).toHaveTextContent('ساعت');
   });
   it('shows the two coach grade selectors', () => {
     vi.mocked(useApp).mockReturnValue(context(true) as ReturnType<typeof useApp>);

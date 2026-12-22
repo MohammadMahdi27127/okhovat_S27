@@ -5,7 +5,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
-from .models import User
+from .models import User, REPORT_RESPONSIBILITIES
 
 
 class StrictSerializer(serializers.Serializer):
@@ -61,6 +61,7 @@ class GrowthInput(StrictSerializer):
     day = serializers.DateField()
     dateJalali = serializers.CharField(max_length=32)
     sport = FiniteFloat(min_value=0, max_value=24)
+    study = FiniteFloat(min_value=0, max_value=24, default=0)
     reading = serializers.IntegerField(min_value=0, max_value=10000)
     publish = serializers.BooleanField(default=False)
     skillTitle = serializers.CharField(max_length=250, allow_blank=True, default="")
@@ -158,3 +159,9 @@ class SuspendInput(StrictSerializer):
 
 class AnswersInput(StrictSerializer):
     answers = serializers.ListField(child=serializers.CharField(max_length=4000, allow_blank=True), max_length=20)
+
+
+class ReportManagerInput(StrictSerializer):
+    responsibility = serializers.ChoiceField(choices=[key for key, _ in REPORT_RESPONSIBILITIES])
+    group = serializers.CharField(max_length=120)
+    code = serializers.CharField(max_length=40)

@@ -62,7 +62,7 @@ export function CoachPage() {
       <Reveal className="card"><label className="field">جست‌وجوی عضو<input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام یا کد گروهی" /></label>
         <label className="field">انتخاب عضو<select value={person} onChange={e => setPerson(e.target.value)}><option value="">انتخاب کنید</option>{directory.filter(p => (p.name + p.code).includes(search)).map(p => <option value={p.code} key={p.code}>{p.name}</option>)}</select></label>
         <h2>رشد فردی در هفت روز اخیر</h2>
-        {reports.length ? reports.map(g => <article className="coach-record" key={g.day}><b>{dateLabel(g.day + 'T12:00:00')}</b><p>{fa(g.sport)} ساعت ورزش · {fa(g.reading)} صفحه مطالعه</p>
+        {reports.length ? reports.map(g => <article className="coach-record" key={g.day}><b>{dateLabel(g.day + 'T12:00:00')}</b><p>{fa(g.sport)} ساعت ورزش · {fa(g.study || 0)} ساعت درس · {fa(g.reading)} صفحه مطالعه</p>
           {g.skillTitle && <h3>{g.skillTitle}</h3>}{[g.learned, g.practice, g.responsibility, g.leisure].filter(Boolean).map((text, i) => <p key={i}>{text}</p>)}{g.proof && <a className="link" href={g.proof}>دریافت مستندات</a>}</article>) : <p>{person ? 'گزارشی در این بازه ثبت نشده است.' : 'یک عضو انتخاب کنید.'}</p>}
       </Reveal>
       <Reveal className="card"><h2>جلسات کارگروه و برنامه‌های حلقه</h2><label className="field">نوع<select value={programKind} onChange={e => { setProgramKind(e.target.value); setProgramTarget(''); setProgram(''); }}><option>کارگروه</option><option>حلقه</option></select></label>

@@ -5,7 +5,7 @@ export type User = {
 };
 export type Attendance = { status: string; percent?: number | null; ring?: string; checked?: string; peers?: { name: string; percent: number | null }[] };
 export type Growth = {
-  day: string; dateJalali: string; sport: number; reading: number; publish?: boolean;
+  day: string; dateJalali: string; sport: number; study?: number; reading: number; publish?: boolean;
   skillTitle?: string; learned?: string; practice?: string; responsibility?: string;
   leisure?: string; proof?: string; proofName?: string; userId?: string; userName?: string; ring?: string; group?: string;
 };
@@ -29,6 +29,14 @@ export type LandingCard = {
 export type MemberTitle = {
   id: string; actor_code: string; actor_name: string; kind: string; team: string;
   week_start: string; wanted_poster: string | null; created: string;
+};
+export type ReportRole = { responsibility: string; group: string; label: string };
+export type ReportColumn = { key: string; label: string };
+export type ReportCard = { label: string; value: number; unit?: string };
+export type ReportMember = { code: string; name: string; ring: string } & Record<string, string | number | null>;
+export type ReportData = {
+  responsibility: string; group: string; start: string; end: string;
+  columns: ReportColumn[]; cards: ReportCard[]; members: ReportMember[];
 };
 export type AppState = {
   growth: Growth[]; stats: { posts: number; growth: number; followers: number; following: number };
@@ -71,4 +79,15 @@ export const fa = (value: number) => new Intl.NumberFormat('fa-IR').format(value
 export const dateLabel = (value: string) => new Date(value).toLocaleDateString('fa-IR');
 export function today() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+export async function downloadReport(path: string, filename: string) {
+  const response = await fetch('/api/' + path, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({ detail: '' }));
+    throw new Error(data.detail || 'دریافت گزارش ممکن نشد. دوباره تلاش کنید.');
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; link.click();
+  URL.revokeObjectURL(url);
 }

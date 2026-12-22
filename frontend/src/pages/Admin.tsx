@@ -5,6 +5,44 @@ import { useApp } from '../context';
 import { Field, Icon, Loading, Modal, Reveal, SubmitForm, Title } from '../components';
 
 type Weekly = { members: { code: string; name: string; nights: number }[]; rings: { actor__ring: string; count: number }[]; groups: { actor__team: string; count: number }[] };
+type Assignment = { id: string; responsibility: string; label: string; group: string; user: string; name: string };
+type ManagerData = { managers: Assignment[]; responsibilities: { value: string; label: string }[] };
+
+function ReportManagers() {
+  const { toast } = useApp();
+  const [data, setData] = useState<ManagerData | null>(null);
+  const [error, setError] = useState('');
+  const load = () => api<ManagerData>('admin/report-managers/').then(setData).catch(e => setError(e.message));
+  useEffect(() => { load(); }, []);
+  async function remove(id: string) {
+    try { await api('admin/report-managers/' + id + '/', 'DELETE'); await load(); toast('مسئول گزارش حذف شد'); }
+    catch (e) { setError((e as Error).message); }
+  }
+  const managers = data?.managers ?? [];
+  const responsibilities = data?.responsibilities ?? [];
+  return <Reveal className="card"><h2>مسئولان گزارش گروهی</h2>
+    <p className="muted">برای هر گروه و هر مسئولیت، یک عضو را به عنوان مسئول گزارش تعیین کنید. فقط همین افراد به گزارش آن گروه دسترسی دارند.</p>
+    {error && <p className="login-error" role="alert">{error}</p>}
+    {managers.map(item => <div className="rank" key={item.id}>
+      <span>{item.label} · گروه {item.group} · {item.name} ({item.user})</span>
+      <button className="btn soft" onClick={() => remove(item.id)}>حذف</button>
+    </div>)}
+    {data && !managers.length && <p className="muted">هنوز مسئولی تعیین نشده است.</p>}
+    {data && <SubmitForm label="ذخیرهٔ مسئول گزارش" onSubmit={async f => {
+      await api('admin/report-managers/', 'POST', { responsibility: f.get('responsibility'), group: f.get('group'), code: f.get('code') });
+      await load(); toast('مسئول گزارش ذخیره شد');
+    }}>
+      <label className="field"><span>مسئولیت</span>
+        <select name="responsibility" required defaultValue="">
+          <option value="" disabled>انتخاب مسئولیت</option>
+          {responsibilities.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </label>
+      <Field label="گروه (حلقه)" name="group" required />
+      <Field label="کد گروهی مسئول" name="code" required />
+    </SubmitForm>}
+  </Reveal>;
+}
 
 function PasswordResetDialog({ member, close }: { member: User; close: () => void }) {
   const { toast } = useApp();
@@ -80,6 +118,7 @@ export function AdminPage() {
     <Reveal className="card"><h2>نقش‌ها و مسئولیت‌ها</h2>{data?.directory.map(member => <div className="rank" key={member.code}><span>{member.name} · {member.code}</span>
       <button className="btn soft" onClick={() => setEditing(member)}>ویرایش دسترسی</button>
       <button className="btn soft" onClick={() => setPasswordFor(member)}>تغییر رمز عبور</button></div>)}</Reveal>
+    <ReportManagers />
     {passwordFor && <PasswordResetDialog member={passwordFor} close={() => setPasswordFor(null)} />}
     {editing && <Modal title={'دسترسی ' + editing.name} close={() => setEditing(null)}><SubmitForm onSubmit={async f => {
       await api('admin/members/' + editing.code + '/roles/', 'PUT', {

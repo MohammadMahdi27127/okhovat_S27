@@ -21,7 +21,7 @@ export function GrowthPage() {
     <Reveal className="growth-main"><SubmitForm className="card daily-growth-form" label={current ? 'به‌روزرسانی گزارش امروز' : 'ثبت رشد امروز'} onSubmit={async f => {
       const proof = await upload(f.get('proof') as File, 'proof');
       const record = {
-        day, dateJalali: dateLabel(day + 'T12:00:00'), sport: Number(f.get('sport')), reading: Number(f.get('reading')),
+        day, dateJalali: dateLabel(day + 'T12:00:00'), sport: Number(f.get('sport')), study: Number(f.get('study')), reading: Number(f.get('reading')),
         skillTitle: f.get('skillTitle'), learned: f.get('learned'), practice: f.get('practice'), responsibility: f.get('responsibility'),
         leisure, publish: f.get('publish') === 'on', proof: proof?.url || current?.proof || '',
         proofName: (f.get('proof') as File)?.name || current?.proofName || '',
@@ -30,6 +30,7 @@ export function GrowthPage() {
     }}>
       <div className="top"><h2>امروزت چطور گذشت؟</h2><Icon name="growth" /></div>
       <div className="growth-grid"><div className="growth-tile"><Icon name="sport" /><label htmlFor="sport">ورزش</label><input id="sport" name="sport" type="number" min="0" max="24" step=".25" defaultValue={current?.sport || 0} required /><small>ساعت</small></div>
+        <div className="growth-tile"><Icon name="study" /><label htmlFor="study">درس</label><input id="study" name="study" type="number" min="0" max="24" step=".25" defaultValue={current?.study || 0} required /><small>ساعت</small></div>
         <div className="growth-tile"><Icon name="book" /><label htmlFor="reading">مطالعه</label><input id="reading" name="reading" type="number" min="0" max="10000" step="1" defaultValue={current?.reading || 0} required /><small>صفحه</small></div></div>
       <div className="skill"><h3>مسیر مهارت من</h3><Field name="skillTitle" label="۱. عنوان مبحث تدریس‌شده" value={current?.skillTitle} maxLength={250} />
         <Field name="learned" label="۲. چه چیزی از این مبحث یاد گرفتی؟" type="textarea" value={current?.learned} maxLength={10000} />
@@ -38,7 +39,7 @@ export function GrowthPage() {
       <Field name="responsibility" label="مسئولیت گروهی" type="textarea" value={current?.responsibility} />
       <div className="field"><span>اوقات فراغت</span><button type="button" className="leisure-trigger" aria-expanded={leisureOpen} onClick={() => setLeisureOpen(!leisureOpen)}>{leisure || 'از حال خوب امروزت بگو'}</button>
         {leisureOpen && <div className="leisure-options">{choices.map(([label, icon]) => <button type="button" key={label} aria-pressed={leisure === label} onClick={() => { setLeisure(label); setLeisureOpen(false); }}><Icon name={icon} /><span>{label}</span></button>)}</div>}</div>
-      <label className="growth-publish-option"><input type="checkbox" name="publish" defaultChecked={current?.publish === true} /><span><strong>گزارشم در پست‌ها منتشر شود</strong><small>خلاصهٔ ورزش، مطالعه و عنوان مهارت برای اعضا نمایش داده می‌شود.</small></span></label>
+      <label className="growth-publish-option"><input type="checkbox" name="publish" defaultChecked={current?.publish === true} /><span><strong>گزارشم در پست‌ها منتشر شود</strong><small>خلاصهٔ ورزش، درس، مطالعه و عنوان مهارت برای اعضا نمایش داده می‌شود.</small></span></label>
     </SubmitForm></Reveal>
     <div className="sectionhead"><h2>فرم‌های کارگروه‌ها</h2>{user?.is_workgroup_manager && <button className="btn soft" onClick={() => setBuilder(true)}>ایجاد فرم</button>}</div>
     {data?.forms.length ? data.forms.map(form => <Reveal className="card" key={form.id}><span className="badge">{form.team}</span><h3>{form.title}</h3><button className="btn soft" onClick={() => setAnswering(form)}>تکمیل فرم</button></Reveal>) : <div className="card">هنوز فرم فعالی نداریم.</div>}

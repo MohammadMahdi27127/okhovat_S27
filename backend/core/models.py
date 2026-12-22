@@ -71,6 +71,7 @@ class Growth(models.Model):
     actor = models.ForeignKey(User, db_column="actor", on_delete=models.CASCADE, verbose_name="عضو")
     day = models.DateField("تاریخ")
     sport = models.FloatField("ساعت ورزش", validators=[MinValueValidator(0), MaxValueValidator(24)])
+    study = models.FloatField("ساعت درس", default=0, validators=[MinValueValidator(0), MaxValueValidator(24)])
     reading = models.IntegerField("صفحه مطالعه", validators=[MinValueValidator(0), MaxValueValidator(10000)])
     payload = models.JSONField("جزئیات گزارش", default=dict)
     class Meta:
@@ -80,6 +81,7 @@ class Growth(models.Model):
         indexes = [models.Index(fields=["day", "actor"])]
         constraints = [
             models.CheckConstraint(condition=models.Q(sport__gte=0, sport__lte=24), name="growth_sport_range"),
+            models.CheckConstraint(condition=models.Q(study__gte=0, study__lte=24), name="growth_study_range"),
             models.CheckConstraint(condition=models.Q(reading__gte=0, reading__lte=10000), name="growth_reading_range"),
         ]
 
@@ -477,4 +479,39 @@ class BaleLinkToken(models.Model):
         verbose_name_plural = "توکن‌های اتصال بله"
         indexes = [
             models.Index(fields=["user", "used_at", "expires_at"], name="ok_bale_link_user_idx"),
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Role-based reporting (Phase 2)
+# ---------------------------------------------------------------------------
+# One reporting responsibility applies to one group; a group is the existing
+# User.ring value, so the codes 27-114/27-214/27-118 are ring values.
+REPORT_RESPONSIBILITIES = [
+    ("sport", "تربیت بدنی"),
+    ("reading", "برنامهٔ مطالعه"),
+    ("education", "آموزش"),
+]
+
+
+class ReportManager(models.Model):
+    """Assigns the member responsible for one (responsibility, group) report.
+
+    Authorization for every report request is derived from this table only, so
+    a manager can never read a group they are not explicitly assigned to.
+    """
+
+    id = models.CharField("شناسه", max_length=32, primary_key=True, default=identifier)
+    responsibility = models.CharField("مسئولیت", max_length=20, choices=REPORT_RESPONSIBILITIES)
+    group = models.CharField("گروه (حلقه)", max_length=120)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="report_roles", verbose_name="مسئول")
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+
+    class Meta:
+        db_table = "ok_report_managers"
+        ordering = ["responsibility", "group"]
+        verbose_name = "مسئول گزارش"
+        verbose_name_plural = "مسئولان گزارش"
+        constraints = [
+            models.UniqueConstraint(fields=["responsibility", "group"], name="one_report_manager_per_group"),
         ]
