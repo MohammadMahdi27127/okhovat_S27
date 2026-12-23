@@ -109,7 +109,7 @@ def _update_values(token, spreadsheet_id, title, cells, values):
 
 def _batch(token, spreadsheet_id, requests_body):
     url = f"{API}/spreadsheets/{quote(spreadsheet_id, safe='')}:batchUpdate"
-    return _request("POST", url, body={"requests": requests_body})
+    return _request("POST", url, token, body={"requests": requests_body})
 
 
 def _sheet_metadata(token, spreadsheet_id):

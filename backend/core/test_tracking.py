@@ -21,6 +21,19 @@ PASSWORD = "Test-only$Password83"
 SHEET_ID = "Abcdefghijklmnopqrstuvwxyz_123456"
 
 
+class FakeResponse:
+    """Stand-in for ``requests.Response`` so no test ever reaches Google."""
+
+    def __init__(self, payload=None, status_code=200):
+        self.status_code = status_code
+        self.ok = status_code < 400
+        self.payload = {} if payload is None else payload
+        self.content = json.dumps(self.payload).encode()
+
+    def json(self):
+        return self.payload
+
+
 class TrackingFlows(TestCase):
     def setUp(self):
         cache.clear()
@@ -487,3 +500,149 @@ class GrowthSheetsStatusCommand(TestCase):
         self.assertEqual(report["tracked_members"], [{"code": "27127", "name": "عضو الف"}])
         self.assertEqual(report["jobs"][0]["status"], "failed")
         self.assertEqual(report["jobs"][0]["error"], "google_http_403")
+
+
+class GoogleSheetsSyncPath(TestCase):
+    """Regression coverage for the real Google Sheets write path.
+
+    The production failure (``internal_typeerror``) happened inside ``_batch``
+    before any HTTP call, so these tests exercise the real ``_batch``/``_request``
+    chain and only stub the network boundary (``requests.request``) and the
+    credential refresh.
+    """
+
+    def setUp(self):
+        cache.clear()
+        self.student = User.objects.create_user("27148", PASSWORD, name="عضو پیگیری", ring="الف")
+        self.coach = User.objects.create_user("90010", PASSWORD, name="مربی الف", is_coach=True)
+        StudentTrackingConfig.objects.create(
+            student=self.student, parameters=["study", "sport"], active=True, updated_by=self.coach
+        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
+
+    def queue_job(self, **overrides):
+        values = dict(
+            coach=self.coach, student=self.student, day=date(2026, 12, 23),
+            spreadsheet_id=SHEET_ID,
+            payload={"study": 2.5, "sport": 1, "submitted_at": "2026-12-23T09:00:00+00:00"},
+        )
+        values.update(overrides)
+        return GrowthSheetSync.objects.create(**values)
+
+    def run_sync(self, **http):
+        with patch("core.growth_sheets._credentials", return_value="token"), patch(
+            "requests.request"
+        ) as request:
+            request.return_value = FakeResponse(**http)
+            growth_sheets.process_next()
+        return request
+
+    # --- the exact production regression ---------------------------------
+
+    def test_batch_update_forwards_the_access_token(self):
+        with patch("core.growth_sheets._request") as request:
+            growth_sheets._batch("the-token", "spreadsheet", [{"addSheet": {}}])
+        args, kwargs = request.call_args
+        self.assertEqual(args[0], "POST")
+        self.assertIn(":batchUpdate", args[1])
+        # Regression: without the token, _request raises
+        # ``TypeError: missing 1 required positional argument: 'token'``.
+        self.assertEqual(args[2], "the-token")
+        self.assertEqual(kwargs["body"], {"requests": [{"addSheet": {}}]})
+
+    def test_sync_completes_through_the_real_batch_update_path(self):
+        self.queue_job()
+        request = self.run_sync()
+        job = GrowthSheetSync.objects.get(student=self.student)
+        self.assertEqual(job.status, "synced", job.last_error)
+        self.assertEqual(job.last_error, "")
+        batch = [call for call in request.call_args_list if ":batchUpdate" in call.args[1]]
+        self.assertEqual(len(batch), 1)
+        self.assertEqual(batch[0].kwargs["headers"]["Authorization"], "Bearer token")
+
+    # --- worksheet creation, headers, formatting --------------------------
+
+    def test_new_tabs_carry_marker_headers_and_formatting(self):
+        self.queue_job()
+        request = self.run_sync()
+        body = next(
+            call for call in request.call_args_list if ":batchUpdate" in call.args[1]
+        ).kwargs["json"]["requests"]
+        self.assertEqual(sum("addSheet" in item for item in body), 2)
+        rows = [
+            [cell["userEnteredValue"]["stringValue"] for cell in row["values"]]
+            for item in body if "updateCells" in item
+            for row in item["updateCells"]["rows"]
+        ]
+        self.assertIn(growth_sheets.SHEET_MARKER, [row[0] for row in rows])
+        self.assertIn(growth_sheets.DAILY_HEADERS, rows)
+        self.assertIn(growth_sheets.DASHBOARD_HEADERS, rows)
+        # Persian headers must survive JSON serialisation unchanged.
+        self.assertIn("تاریخ", growth_sheets.DAILY_HEADERS)
+        self.assertTrue(any("addBanding" in item for item in body))
+        self.assertTrue(any("setBasicFilter" in item for item in body))
+        self.assertTrue(any(
+            item.get("updateSheetProperties", {}).get("properties", {})
+            .get("gridProperties", {}).get("frozenRowCount") == 2
+            for item in body
+        ))
+
+    # --- row append: date serialisation and Persian text -------------------
+
+    def test_daily_row_serialises_the_date_number_and_persian_name(self):
+        self.queue_job()
+        request = self.run_sync()
+        appended = [call for call in request.call_args_list if ":append" in call.args[1]]
+        self.assertEqual(len(appended), 1)
+        self.assertEqual(appended[0].kwargs["params"], {
+            "valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS",
+        })
+        row = appended[0].kwargs["json"]["values"][0]
+        self.assertEqual(row[0], (date(2026, 12, 23) - date(1899, 12, 30)).days)
+        self.assertEqual(row[1], "عضو پیگیری")
+        self.assertEqual(row[2], "27148")
+        self.assertEqual(row[-1], "27148:2026-12-23")
+
+    # --- duplicate prevention --------------------------------------------
+
+    def test_existing_row_is_updated_instead_of_duplicated(self):
+        self.queue_job()
+        # Column O alone is read for the idempotency key, so each row is one cell.
+        existing = [["other"], ["header"], ["27148:2026-12-23"]]
+        with patch("core.growth_sheets._credentials", return_value="token"), patch(
+            "core.growth_sheets._get_values", return_value=existing
+        ), patch("requests.request") as request:
+            request.return_value = FakeResponse()
+            growth_sheets.process_next()
+        self.assertFalse(any(":append" in call.args[1] for call in request.call_args_list))
+        updated = [call for call in request.call_args_list if call.args[0] == "PUT"]
+        self.assertEqual(len(updated), 1)
+        # Row 3 is rewritten in place; the ':' in A3:O3 is URL-encoded in the path.
+        self.assertIn("A3%3AO3", updated[0].args[1])
+        self.assertEqual(updated[0].kwargs["json"]["values"][0][-1], "27148:2026-12-23")
+
+    # --- retry and safe error handling -----------------------------------
+
+    def test_internal_error_is_coded_safely_and_scheduled_for_retry(self):
+        self.queue_job()
+        with patch("core.growth_sheets._credentials", return_value="token"), patch(
+            "core.growth_sheets._ensure_sheets", side_effect=TypeError("boom-secret-token")
+        ):
+            self.assertTrue(growth_sheets.process_next())
+        job = GrowthSheetSync.objects.get(student=self.student)
+        self.assertEqual(job.status, "retry")
+        self.assertEqual(job.attempts, 1)
+        self.assertEqual(job.last_error, "internal_typeerror")
+        self.assertNotIn("secret", job.last_error)
+        self.assertGreater(job.next_attempt_at, timezone.now())
+
+    def test_exhausted_attempts_mark_the_job_failed(self):
+        self.queue_job(attempts=7)
+        with patch("core.growth_sheets._credentials", return_value="token"), patch(
+            "core.growth_sheets._ensure_sheets", side_effect=TypeError("boom")
+        ):
+            self.assertTrue(growth_sheets.process_next())
+        job = GrowthSheetSync.objects.get(student=self.student)
+        self.assertEqual(job.attempts, 8)
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(job.last_error, "internal_typeerror")
