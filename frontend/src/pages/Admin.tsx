@@ -21,7 +21,7 @@ function ReportManagers() {
   const managers = data?.managers ?? [];
   const responsibilities = data?.responsibilities ?? [];
   return <Reveal className="card"><h2>مسئولان گزارش گروهی</h2>
-    <p className="muted">برای هر گروه و هر مسئولیت، یک عضو را به عنوان مسئول گزارش تعیین کنید. فقط همین افراد به گزارش آن گروه دسترسی دارند.</p>
+    <p className="muted">برای هر مسئولیت، یک عضو را به عنوان مسئول گزارش تعیین کنید. گروه گزارش از حلقهٔ همان عضو تعیین می‌شود و مسئول به گزارش همهٔ اعضای حلقه‌اش دسترسی دارد.</p>
     {error && <p className="login-error" role="alert">{error}</p>}
     {managers.map(item => <div className="rank" key={item.id}>
       <span>{item.label} · گروه {item.group} · {item.name} ({item.user})</span>
@@ -29,7 +29,7 @@ function ReportManagers() {
     </div>)}
     {data && !managers.length && <p className="muted">هنوز مسئولی تعیین نشده است.</p>}
     {data && <SubmitForm label="ذخیرهٔ مسئول گزارش" onSubmit={async f => {
-      await api('admin/report-managers/', 'POST', { responsibility: f.get('responsibility'), group: f.get('group'), code: f.get('code') });
+      await api('admin/report-managers/', 'POST', { responsibility: f.get('responsibility'), code: f.get('code') });
       await load(); toast('مسئول گزارش ذخیره شد');
     }}>
       <label className="field"><span>مسئولیت</span>
@@ -38,7 +38,6 @@ function ReportManagers() {
           {responsibilities.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
       </label>
-      <Field label="گروه (حلقه)" name="group" required />
       <Field label="کد گروهی مسئول" name="code" required />
     </SubmitForm>}
   </Reveal>;

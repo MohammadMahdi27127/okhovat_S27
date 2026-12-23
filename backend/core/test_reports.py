@@ -224,20 +224,37 @@ class ReportFlows(TestCase):
         self.assertEqual({item["value"] for item in listing["responsibilities"]},
                          {"sport", "reading", "education"})
         created = self.client.post("/api/admin/report-managers/",
-                                   {"responsibility": "reading", "group": "27-999", "code": self.b.code},
+                                   {"responsibility": "reading", "code": self.b.code},
                                    format="json")
         self.assertEqual(created.status_code, 201, created.content)
         rid = created.json()["id"]
-        self.assertTrue(ReportManager.objects.filter(pk=rid, group="27-999").exists())
+        # The group is derived from the member's own ring, never typed by the admin.
+        self.assertTrue(ReportManager.objects.filter(pk=rid, group=self.b.ring).exists())
         removed = self.client.delete("/api/admin/report-managers/" + rid + "/")
         self.assertEqual(removed.status_code, 200)
         self.assertFalse(ReportManager.objects.filter(pk=rid).exists())
+
+    def test_assignment_group_follows_member_ring(self):
+        self.signin(self.admin)
+        created = self.client.post("/api/admin/report-managers/",
+                                   {"responsibility": "education", "code": self.a.code},
+                                   format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        item = ReportManager.objects.get(pk=created.json()["id"])
+        self.assertEqual(item.group, self.a.ring)
+
+    def test_assignment_requires_member_with_ring(self):
+        self.signin(self.admin)
+        loner = User.objects.create_user("50009", PASSWORD, name="بدون حلقه")
+        response = self.client.post("/api/admin/report-managers/",
+                                    {"responsibility": "sport", "code": loner.code}, format="json")
+        self.assertEqual(response.status_code, 400)
 
     def test_non_admin_cannot_manage_assignments(self):
         self.signin(self.sport_manager)
         self.assertEqual(self.client.get("/api/admin/report-managers/").status_code, 403)
         self.assertEqual(self.client.post("/api/admin/report-managers/",
-                                          {"responsibility": "sport", "group": "x", "code": self.a.code},
+                                          {"responsibility": "sport", "code": self.a.code},
                                           format="json").status_code, 403)
 
     def test_session_exposes_report_roles(self):

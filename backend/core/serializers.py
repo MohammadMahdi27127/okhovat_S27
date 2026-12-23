@@ -163,7 +163,6 @@ class AnswersInput(StrictSerializer):
 
 class ReportManagerInput(StrictSerializer):
     responsibility = serializers.ChoiceField(choices=[key for key, _ in REPORT_RESPONSIBILITIES])
-    group = serializers.CharField(max_length=120)
     code = serializers.CharField(max_length=40)
 
 

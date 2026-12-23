@@ -878,9 +878,13 @@ def report_managers(request):
                                               for key, label in m.REPORT_RESPONSIBILITIES]})
     data = validated(s.ReportManagerInput, request)
     target = get_object_or_404(m.User, pk=data["code"], is_active=True)
+    group = (target.ring or "").strip()
+    if not group:
+        raise ValidationError(
+            {"code": ["عضو انتخاب‌شده به حلقه‌ای متصل نیست؛ ابتدا حلقهٔ او را در دسترسی‌ها ثبت کنید."]})
     item, created = m.ReportManager.objects.update_or_create(
-        responsibility=data["responsibility"], group=data["group"], defaults={"user": target})
-    audit(request.user, "report_manager_set", f'{data["responsibility"]}:{data["group"]}')
+        responsibility=data["responsibility"], group=group, defaults={"user": target})
+    audit(request.user, "report_manager_set", f'{data["responsibility"]}:{group}')
     return Response({"id": item.id}, status=201 if created else 200)
 
 
