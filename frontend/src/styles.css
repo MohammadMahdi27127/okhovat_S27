@@ -63,6 +63,26 @@ dialog { max-height:85dvh; overflow:auto; }
 .report-card strong { font-size:22px; color:var(--green-dark); }
 .report-scroll table th, .report-scroll table td { white-space:nowrap; }
 @media (max-width:600px) { .report-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.tracking-student-list,.tracking-selected-list,.tracking-admin-list { display:grid; gap:12px; }
+.tracking-student,.tracking-selected-list article,.tracking-admin-row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:16px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.tracking-student-info,.tracking-selected-list article > div,.tracking-admin-row > span { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.tracking-student-info small,.tracking-selected-list small,.tracking-admin-row small { color:var(--muted-readable); overflow-wrap:anywhere; }
+.tracking-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.tracking-selected-list article .link { flex:0 0 auto; }
+.tracking-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:18px 0; }
+.tracking-active { margin-block:16px; }
+.tracking-admin h3 { margin-block:24px 10px; }
+.tracking-admin-row { margin-block:8px; }
+.tracking-admin-row small { display:block; }
+.tracking-request-note { margin-block:10px; color:var(--green-dark); font-size:13px; }
+.coach-requested { outline:2px solid #3e9278; outline-offset:3px; border-radius:14px; }
+.coach-requested label small,.coach-requested h3 small,.coach-requested > span small { display:inline-block; margin-inline-start:6px; color:var(--green-dark); font-size:10px; font-weight:700; }
+.tracking-student-list .badge { align-self:flex-start; }
+@media(max-width:760px) {
+ .tracking-student,.tracking-selected-list article,.tracking-admin-row { align-items:stretch; flex-direction:column; }
+ .tracking-actions { display:grid; grid-template-columns:1fr; }
+ .tracking-options { grid-template-columns:1fr; }
+}
 table { width:100%; border-collapse:collapse; }
 th,td { padding:12px; text-align:right; border-bottom:1px solid var(--line); }
 .react-chat { display:flex; flex-direction:column; height:calc(100dvh - 130px); background:var(--cream); }

@@ -6,6 +6,144 @@ import { useApp } from '../context';
 import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title } from '../components';
 
 type RankingRow = { code: string; name: string; ring: string; group: string; value: number | null };
+type TrackingParameter = { value: string; label: string };
+type TrackingStudent = {
+  code: string; name: string; ring: string; team: string; parameters: string[];
+  tracking_active: boolean; latest_submission: string | null; sync_status: string | null;
+};
+type TrackingStudents = {
+  students: TrackingStudent[]; parameters: TrackingParameter[]; google_sheet_url: string | null;
+};
+
+function SpecialTracking() {
+  const [search, setSearch] = useState('');
+  const [result, setResult] = useState<TrackingStudents | null>(null);
+  const [selected, setSelected] = useState<TrackingStudent[]>([]);
+  const [editing, setEditing] = useState<TrackingStudent | null>(null);
+  const [parameters, setParameters] = useState<string[]>([]);
+  const [active, setActive] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      setLoading(true); setError('');
+      api<TrackingStudents>('coach/tracking/students/?search=' + encodeURIComponent(search.trim()))
+        .then(value => { if (current) setResult(value); })
+        .catch(reason => { if (current) setError((reason as Error).message); })
+        .finally(() => { if (current) setLoading(false); });
+    }, 180);
+    return () => { current = false; clearTimeout(timer); };
+  }, [search, reload]);
+
+  function addStudent(student: TrackingStudent) {
+    setSelected(current => current.some(item => item.code === student.code)
+      ? current : [...current, student]);
+  }
+  function updateStudent(student: TrackingStudent) {
+    setSelected(current => current.map(item => item.code === student.code ? student : item));
+  }
+  async function openEditor(student: TrackingStudent) {
+    setError(''); setNotice('');
+    try {
+      const config = await api<{ parameters: string[]; active: boolean }>(
+        'coach/tracking/students/' + student.code + '/'
+      );
+      setParameters(Array.isArray(config.parameters) ? config.parameters : []);
+      setActive(Boolean(config.active)); setEditing(student);
+    } catch (reason) { setError((reason as Error).message); }
+  }
+  async function saveConfig() {
+    if (!editing || busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const saved = await api<{ parameters: string[]; active: boolean }>(
+        'coach/tracking/students/' + editing.code + '/', 'PUT', { parameters, active }
+      );
+      updateStudent({ ...editing, parameters: saved.parameters, tracking_active: saved.active });
+      setEditing(null); setNotice('تنظیم پیگیری ذخیره شد. فرم رشد عضو از این پس همین شاخص‌ها را مشخص می‌کند.');
+      setReload(value => value + 1);
+    } catch (reason) { setError((reason as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function retry(student: TrackingStudent) {
+    try {
+      await api('coach/tracking/students/' + student.code + '/retry/', 'POST', {});
+      setNotice('ارسال دوباره در صف قرار گرفت.'); setReload(value => value + 1);
+    } catch (reason) { setError((reason as Error).message); }
+  }
+  const labels = Object.fromEntries((result?.parameters || []).map(item => [item.value, item.label]));
+
+  return <>
+    <p className="muted tracking-intro">شاخص‌های رشد را برای هر عضو به‌صورت مستقل مشخص کنید.</p>
+    <Reveal className="card tracking-search">
+      <label className="field">جست‌وجوی اعضای مجاز
+        <input aria-label="جست‌وجوی اعضای مجاز" value={search}
+          onChange={event => setSearch(event.target.value)} placeholder="نام یا کد گروهی" />
+      </label>
+      {result?.google_sheet_url && <a className="btn soft" href={result.google_sheet_url}
+        target="_blank" rel="noopener noreferrer">مشاهده گزارش در Google Sheets</a>}
+      {!result?.google_sheet_url && <p className="muted">گزارش Sheets هنوز برای این مربی پیکربندی نشده است.</p>}
+    </Reveal>
+    {error && <p className="login-error" role="alert">{error}</p>}
+    {notice && <p className="saved-note" role="status">{notice}</p>}
+    <Reveal className="card">
+      <div className="sectionhead"><h2>فهرست اعضای واگذارشده</h2><span className="badge">{fa(result?.students.length || 0)} عضو</span></div>
+      {loading ? <Loading /> : result?.students.length ? <div className="tracking-student-list">
+        {result.students.map(student => <article className="tracking-student" key={student.code}>
+          <div className="tracking-student-info">
+            <strong>{student.name}</strong><small>{student.code} · {student.ring || student.team || 'بدون گروه'}</small>
+            <span className={student.tracking_active ? 'badge' : 'muted'}>
+              {student.tracking_active
+                ? (student.parameters.map(parameter => labels[parameter] || parameter).join('، ') || 'بدون شاخص')
+                : 'پیگیری غیرفعال'}
+            </span>
+            <small>آخرین گزارش: {student.latest_submission
+              ? dateLabel(student.latest_submission + 'T12:00:00') : 'ثبت نشده'} · همگام‌سازی: {student.sync_status || 'در انتظار گزارش'}</small>
+          </div>
+          <div className="tracking-actions">
+            <button className="btn soft" onClick={() => addStudent(student)}
+              disabled={selected.some(item => item.code === student.code)}>
+              {selected.some(item => item.code === student.code) ? 'انتخاب شده' : 'افزودن به انتخاب'}
+            </button>
+            <button className="btn" onClick={() => openEditor(student)}>تنظیم شاخص‌ها</button>
+            {(student.sync_status === 'failed' || student.sync_status === 'retry') &&
+              <button className="btn soft" onClick={() => retry(student)}>تلاش دوباره برای Sheets</button>}
+          </div>
+        </article>)}
+      </div> : <p className="muted">عضوی در فهرست مجاز شما پیدا نشد. مدیر سایت باید دسترسی عضو را به شما اختصاص دهد.</p>}
+    </Reveal>
+    <Reveal className="card">
+      <div className="sectionhead"><h2>اعضای انتخاب‌شده</h2><span className="badge">{fa(selected.length)}</span></div>
+      {selected.length ? <div className="tracking-selected-list">{selected.map(student => <article key={student.code}>
+        <div><strong>{student.name}</strong><small>{student.parameters.map(parameter => labels[parameter] || parameter).join('، ') || 'هنوز پیکربندی نشده'}</small></div>
+        <button className="btn soft" onClick={() => openEditor(student)}>تنظیم پیگیری</button>
+        <button className="link" aria-label={'حذف ' + student.name + ' از انتخاب'}
+          onClick={() => setSelected(current => current.filter(item => item.code !== student.code))}>حذف</button>
+      </article>)}</div> : <p className="muted">برای تنظیم فردی، عضو یا اعضا را از فهرست بالا انتخاب کنید.</p>}
+    </Reveal>
+    {editing && <Modal title={'تنظیم پیگیری · ' + editing.name} close={() => setEditing(null)}>
+      <p className="muted">این انتخاب فقط برای همین عضو ذخیره می‌شود. شاخص‌ها از فیلدهای موجود فرم رشد استفاده می‌کنند.</p>
+      <div className="tracking-options">{(result?.parameters || []).map(option =>
+        <label className="check" key={option.value}>
+          <input type="checkbox" checked={parameters.includes(option.value)}
+            onChange={event => setParameters(current => event.target.checked
+              ? [...current, option.value] : current.filter(item => item !== option.value))} />
+          <span>{option.label}</span>
+        </label>)}</div>
+      <label className="check tracking-active"><input type="checkbox" checked={active}
+        onChange={event => setActive(event.target.checked)} /><span>پیگیری این عضو فعال باشد</span></label>
+      {error && <p className="login-error" role="alert">{error}</p>}
+      <button className="btn full" disabled={busy || (active && !parameters.length)}
+        onClick={saveConfig}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تنظیمات'}</button>
+    </Modal>}
+  </>;
+}
+
 export function CoachPage() {
   const { data, refresh, toast } = useApp();
   const [tab, setTab] = useState('personal');
@@ -56,9 +194,9 @@ export function CoachPage() {
   const audienceOptions = audience === 'person' ? directory.map(p => [p.code, p.name]) : (audience === 'ring' ? rings : teams).map(n => [n, n]);
   return <>
     <Title title="پنل نظارتی" subtitle="مرور مسیر رشد اعضا و گروه‌ها" />
-    <div className="tabs"><button className={'tab ' + (tab === 'personal' ? 'active' : '')} onClick={() => setTab('personal')}>نظارت فردی</button><button className={'tab ' + (tab === 'collective' ? 'active' : '')} onClick={() => setTab('collective')}>نظارت جمعی</button></div>
+    <div className="tabs"><button className={'tab ' + (tab === 'personal' ? 'active' : '')} onClick={() => setTab('personal')}>نظارت فردی</button><button className={'tab ' + (tab === 'collective' ? 'active' : '')} onClick={() => setTab('collective')}>نظارت جمعی</button><button className={'tab ' + (tab === 'special' ? 'active' : '')} onClick={() => setTab('special')}>پیگیری افراد خاص</button></div>
     {error && <p className="login-error" role="alert">{error}</p>}
-    {tab === 'personal' ? <>
+    {tab === 'special' ? <SpecialTracking /> : tab === 'personal' ? <>
       <Reveal className="card"><label className="field">جست‌وجوی عضو<input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام یا کد گروهی" /></label>
         <label className="field">انتخاب عضو<select value={person} onChange={e => setPerson(e.target.value)}><option value="">انتخاب کنید</option>{directory.filter(p => (p.name + p.code).includes(search)).map(p => <option value={p.code} key={p.code}>{p.name}</option>)}</select></label>
         <h2>رشد فردی در هفت روز اخیر</h2>

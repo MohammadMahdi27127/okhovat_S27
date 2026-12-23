@@ -515,3 +515,126 @@ class ReportManager(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["responsibility", "group"], name="one_report_manager_per_group"),
         ]
+
+
+GROWTH_TRACKING_PARAMETERS = [
+    ("study", "درس"),
+    ("sport", "ورزش"),
+    ("reading", "مطالعه"),
+    ("skill", "مهارت"),
+    ("responsibility", "مسئولیت‌پذیری"),
+    ("leisure", "اوقات فراغت"),
+]
+
+
+class CoachStudentAssignment(models.Model):
+    """Admin-granted authority for one coach to manage one student."""
+
+    id = models.CharField("شناسه", max_length=32, primary_key=True, default=identifier)
+    coach = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="tracking_students", verbose_name="مربی"
+    )
+    student = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="tracking_coaches", verbose_name="عضو"
+    )
+    assigned_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="ثبت‌کننده"
+    )
+    active = models.BooleanField("فعال", default=True)
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    updated = models.DateTimeField("آخرین تغییر", auto_now=True)
+
+    class Meta:
+        db_table = "ok_coach_students"
+        ordering = ["student__name", "student_id"]
+        verbose_name = "دسترسی مربی به عضو"
+        constraints = [
+            models.UniqueConstraint(fields=["student"], name="one_tracking_coach_per_student"),
+        ]
+        indexes = [models.Index(fields=["coach", "active"], name="ok_coach_students_idx")]
+
+
+class StudentTrackingConfig(models.Model):
+    """Validated, per-student selection of existing Daily Growth parameters."""
+
+    assignment = models.OneToOneField(
+        CoachStudentAssignment, on_delete=models.CASCADE, related_name="tracking_config",
+        verbose_name="دسترسی مربی"
+    )
+    parameters = models.JSONField("شاخص‌های پیگیری", default=list)
+    active = models.BooleanField("پیگیری فعال", default=True)
+    updated_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="آخرین ویرایشگر"
+    )
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    updated = models.DateTimeField("آخرین تغییر", auto_now=True)
+
+    class Meta:
+        db_table = "ok_student_tracking"
+        verbose_name = "تنظیم پیگیری عضو"
+
+
+class CoachSheetDestination(models.Model):
+    """One private Google spreadsheet destination per coach."""
+
+    coach = models.OneToOneField(
+        User, on_delete=models.CASCADE, primary_key=True, related_name="tracking_sheet",
+        verbose_name="مربی"
+    )
+    spreadsheet_id = models.CharField("شناسهٔ صفحه‌گسترده", max_length=200)
+    updated_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="آخرین ویرایشگر"
+    )
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    updated = models.DateTimeField("آخرین تغییر", auto_now=True)
+
+    class Meta:
+        db_table = "ok_coach_sheet_destinations"
+        verbose_name = "گزارش Google Sheets مربی"
+        constraints = [
+            models.UniqueConstraint(fields=["spreadsheet_id"], name="one_coach_per_tracking_sheet"),
+        ]
+
+
+class GrowthSheetSync(models.Model):
+    """Transactional outbox row; Google Sheets never becomes the source of truth."""
+
+    STATUS = [
+        ("pending", "در انتظار"),
+        ("processing", "در حال ارسال"),
+        ("retry", "نیازمند تلاش دوباره"),
+        ("synced", "همگام‌شده"),
+        ("failed", "ناموفق"),
+    ]
+    id = models.CharField("شناسه", max_length=32, primary_key=True, default=identifier)
+    coach = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="coached_growth_sheet_syncs", verbose_name="مربی"
+    )
+    student = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="student_growth_sheet_syncs", verbose_name="عضو"
+    )
+    day = models.DateField("تاریخ گزارش")
+    spreadsheet_id = models.CharField("شناسهٔ صفحه‌گسترده", max_length=200, blank=True)
+    payload = models.JSONField("اطلاعات گزارش", default=dict)
+    parameters = models.JSONField("شاخص‌های پیگیری", default=list)
+    status = models.CharField("وضعیت", max_length=12, choices=STATUS, default="pending")
+    attempts = models.PositiveSmallIntegerField("تعداد تلاش", default=0)
+    next_attempt_at = models.DateTimeField("تلاش بعدی", default=timezone.now)
+    last_error = models.CharField("کد خطا", max_length=80, blank=True)
+    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
+    updated = models.DateTimeField("آخرین تغییر", auto_now=True)
+    synced_at = models.DateTimeField("زمان همگام‌سازی", null=True, blank=True)
+
+    class Meta:
+        db_table = "ok_growth_sheet_syncs"
+        ordering = ["created"]
+        verbose_name = "صف همگام‌سازی رشد"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["coach", "student", "day"], name="one_growth_sheet_sync_per_day"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"], name="ok_growth_sync_due_idx"),
+            models.Index(fields=["coach", "student", "-day"], name="ok_growth_sync_student_idx"),
+        ]

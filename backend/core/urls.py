@@ -28,6 +28,15 @@ urlpatterns = [
     path("admin/report-managers/<str:rid>/", v.report_manager_detail),
     path("bale/link/", v.bale_link), path("bale/unlink/", v.bale_unlink),
     path("bale/webhook/<str:secret>/", v.bale_webhook),
+    # Coach-specific growth tracking
+    path("coach/tracking/students/", v.coach_tracking_students),
+    path("coach/tracking/students/<str:code>/", v.coach_tracking_config),
+    path("coach/tracking/students/<str:code>/retry/", v.coach_tracking_retry),
+    path("growth/tracking/", v.growth_tracking),
+    path("admin/coach-students/", v.admin_coach_students),
+    path("admin/coach-students/<str:aid>/", v.admin_coach_student_detail),
+    path("admin/coach-sheets/", v.admin_coach_sheets),
+    path("admin/coach-sheets/<str:code>/", v.admin_coach_sheet_detail),
     # New landing cards & member titles
     path("landing/cards/", la.landing_cards),
     path("landing/card/", la.manage_landing_card),

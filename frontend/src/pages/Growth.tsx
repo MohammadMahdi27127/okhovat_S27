@@ -9,12 +9,21 @@ export function GrowthPage() {
   const { data, user, refresh, toast } = useApp();
   const [plan, setPlan] = useState(false);
   const [leisureOpen, setLeisureOpen] = useState(false);
+  const [trackedParameters, setTrackedParameters] = useState<string[]>([]);
   const day = today();
   const current = data?.growth.find(g => g.day === day && g.userId === user?.code);
   const [leisure, setLeisure] = useState(current?.leisure || '');
   const [answering, setAnswering] = useState<Form | null>(null);
   const [builder, setBuilder] = useState(false);
   const choices = [['خواب', 'sleep'], ['ورزش', 'leisureSport'], ['بازی', 'game'], ['شبکه‌های اجتماعی', 'social']];
+  useEffect(() => {
+    let active = true;
+    api<{ parameters: string[] }>('growth/tracking/')
+      .then(result => { if (active) setTrackedParameters(Array.isArray(result.parameters) ? result.parameters : []); })
+      .catch(() => { if (active) setTrackedParameters([]); });
+    return () => { active = false; };
+  }, [user?.code]);
+  const tracked = (parameter: string) => trackedParameters.includes(parameter);
   return <>
     <Title title="رشد فردی" subtitle="ثبت ورزش، مطالعه، مهارت و فعالیت‌های روزانه" extra={<button className="iconbtn" aria-label="برنامه و کتاب من" onClick={() => setPlan(true)}><Icon name="plans" /></button>} />
     <div className="growth-date-row"><span className="growth-date">{dateLabel(day + 'T12:00:00')}</span>{current && <span className="badge">گزارش امروز ثبت شده</span>}</div>
@@ -29,15 +38,16 @@ export function GrowthPage() {
       await api('growth/', 'PUT', record); await refresh(); toast('گزارش رشد ذخیره شد');
     }}>
       <div className="top"><h2>امروزت چطور گذشت؟</h2><Icon name="growth" /></div>
-      <div className="growth-grid"><div className="growth-tile"><Icon name="sport" /><label htmlFor="sport">ورزش</label><input id="sport" name="sport" type="number" min="0" max="24" step=".25" defaultValue={current?.sport || 0} required /><small>ساعت</small></div>
-        <div className="growth-tile"><Icon name="study" /><label htmlFor="study">درس</label><input id="study" name="study" type="number" min="0" max="24" step=".25" defaultValue={current?.study || 0} required /><small>ساعت</small></div>
-        <div className="growth-tile"><Icon name="book" /><label htmlFor="reading">مطالعه</label><input id="reading" name="reading" type="number" min="0" max="10000" step="1" defaultValue={current?.reading || 0} required /><small>صفحه</small></div></div>
-      <div className="skill"><h3>مسیر مهارت من</h3><Field name="skillTitle" label="۱. عنوان مبحث تدریس‌شده" value={current?.skillTitle} maxLength={250} />
+      {!!trackedParameters.length && <p className="tracking-request-note">موارد نشان‌دار، شاخص‌های درخواستی مربی شما هستند.</p>}
+      <div className="growth-grid"><div className={'growth-tile ' + (tracked('sport') ? 'coach-requested' : '')}><Icon name="sport" /><label htmlFor="sport">ورزش {tracked('sport') && <small>درخواست مربی</small>}</label><input id="sport" name="sport" type="number" min="0" max="24" step=".25" defaultValue={current?.sport || 0} required /><small>ساعت</small></div>
+        <div className={'growth-tile ' + (tracked('study') ? 'coach-requested' : '')}><Icon name="study" /><label htmlFor="study">درس {tracked('study') && <small>درخواست مربی</small>}</label><input id="study" name="study" type="number" min="0" max="24" step=".25" defaultValue={current?.study || 0} required /><small>ساعت</small></div>
+        <div className={'growth-tile ' + (tracked('reading') ? 'coach-requested' : '')}><Icon name="book" /><label htmlFor="reading">مطالعه {tracked('reading') && <small>درخواست مربی</small>}</label><input id="reading" name="reading" type="number" min="0" max="10000" step="1" defaultValue={current?.reading || 0} required /><small>صفحه</small></div></div>
+      <div className={'skill ' + (tracked('skill') ? 'coach-requested' : '')}><h3>مسیر مهارت من {tracked('skill') && <small>درخواست مربی</small>}</h3><Field name="skillTitle" label="۱. عنوان مبحث تدریس‌شده" value={current?.skillTitle} maxLength={250} />
         <Field name="learned" label="۲. چه چیزی از این مبحث یاد گرفتی؟" type="textarea" value={current?.learned} maxLength={10000} />
         <Field name="practice" label="۳. امروز چه کار عملی انجام دادی؟" type="textarea" value={current?.practice} maxLength={10000} />
         <FilePicker name="proof" label="۴. مستندات فعالیت" existing={current?.proofName} /></div>
-      <Field name="responsibility" label="مسئولیت گروهی" type="textarea" value={current?.responsibility} />
-      <div className="field"><span>اوقات فراغت</span><button type="button" className="leisure-trigger" aria-expanded={leisureOpen} onClick={() => setLeisureOpen(!leisureOpen)}>{leisure || 'از حال خوب امروزت بگو'}</button>
+      <div className={tracked('responsibility') ? 'coach-requested' : ''}><Field name="responsibility" label={tracked('responsibility') ? 'مسئولیت‌پذیری · درخواست مربی' : 'مسئولیت گروهی'} type="textarea" value={current?.responsibility} /></div>
+      <div className={'field ' + (tracked('leisure') ? 'coach-requested' : '')}><span>اوقات فراغت {tracked('leisure') && <small>درخواست مربی</small>}</span><button type="button" className="leisure-trigger" aria-expanded={leisureOpen} onClick={() => setLeisureOpen(!leisureOpen)}>{leisure || 'از حال خوب امروزت بگو'}</button>
         {leisureOpen && <div className="leisure-options">{choices.map(([label, icon]) => <button type="button" key={label} aria-pressed={leisure === label} onClick={() => { setLeisure(label); setLeisureOpen(false); }}><Icon name={icon} /><span>{label}</span></button>)}</div>}</div>
       <label className="growth-publish-option"><input type="checkbox" name="publish" defaultChecked={current?.publish === true} /><span><strong>گزارشم در پست‌ها منتشر شود</strong><small>خلاصهٔ ورزش، درس، مطالعه و عنوان مهارت برای اعضا نمایش داده می‌شود.</small></span></label>
     </SubmitForm></Reveal>

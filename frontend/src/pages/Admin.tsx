@@ -7,6 +7,8 @@ import { Field, Icon, Loading, Modal, Reveal, SubmitForm, Title } from '../compo
 type Weekly = { members: { code: string; name: string; nights: number }[]; rings: { actor__ring: string; count: number }[]; groups: { actor__team: string; count: number }[] };
 type Assignment = { id: string; responsibility: string; label: string; group: string; user: string; name: string };
 type ManagerData = { managers: Assignment[]; responsibilities: { value: string; label: string }[] };
+type CoachStudent = { id: string; coach: string; coach_name: string; student: string; student_name: string };
+type CoachSheet = { coach: string; coach_name: string; spreadsheet_id: string };
 
 function ReportManagers() {
   const { toast } = useApp();
@@ -41,6 +43,76 @@ function ReportManagers() {
       <Field label="گروه (حلقه)" name="group" required />
       <Field label="کد گروهی مسئول" name="code" required />
     </SubmitForm>}
+  </Reveal>;
+}
+
+function CoachTrackingAccess() {
+  const { data, toast } = useApp();
+  const [assignments, setAssignments] = useState<CoachStudent[]>([]);
+  const [sheets, setSheets] = useState<CoachSheet[]>([]);
+  const [error, setError] = useState('');
+  async function load() {
+    try {
+      const [assignmentData, sheetData] = await Promise.all([
+        api<{ assignments: CoachStudent[] }>('admin/coach-students/'),
+        api<{ sheets: CoachSheet[] }>('admin/coach-sheets/'),
+      ]);
+      setAssignments(assignmentData.assignments || []);
+      setSheets(sheetData.sheets || []);
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+  }
+  useEffect(() => { load(); }, []);
+  const coaches = data?.directory.filter(person => person.is_coach) || [];
+  const students = data?.directory.filter(person => !person.is_coach && !person.is_admin) || [];
+  async function removeAssignment(id: string) {
+    try { await api('admin/coach-students/' + id + '/', 'DELETE'); await load(); toast('دسترسی پیگیری غیرفعال شد'); }
+    catch (e) { setError((e as Error).message); }
+  }
+  async function removeSheet(code: string) {
+    try { await api('admin/coach-sheets/' + code + '/', 'DELETE'); await load(); toast('گزارش مربی جدا شد'); }
+    catch (e) { setError((e as Error).message); }
+  }
+  return <Reveal className="card tracking-admin">
+    <h2>پیگیری افراد خاص · دسترسی مربیان</h2>
+    <p className="muted">هر عضو فقط به یک مربی اختصاص داده می‌شود. برای حفظ حریم خصوصی، هر مربی باید صفحه‌گستردهٔ جداگانه داشته باشد.</p>
+    {error && <p className="login-error" role="alert">{error}</p>}
+    <h3>اختصاص عضو به مربی</h3>
+    <SubmitForm label="ثبت دسترسی" onSubmit={async form => {
+      await api('admin/coach-students/', 'POST', { coach: form.get('coach'), student: form.get('student') });
+      await load(); toast('دسترسی مربی به عضو ثبت شد');
+    }}>
+      <label className="field"><span>مربی</span><select name="coach" required defaultValue="">
+        <option value="" disabled>انتخاب مربی</option>
+        {coaches.map(person => <option key={person.code} value={person.code}>{person.name} · {person.code}</option>)}
+      </select></label>
+      <label className="field"><span>عضو</span><select name="student" required defaultValue="">
+        <option value="" disabled>انتخاب عضو</option>
+        {students.map(person => <option key={person.code} value={person.code}>{person.name} · {person.code}</option>)}
+      </select></label>
+    </SubmitForm>
+    <div className="tracking-admin-list">{assignments.map(item => <div className="tracking-admin-row" key={item.id}>
+      <span>{item.student_name} · {item.student} <small>مربی: {item.coach_name}</small></span>
+      <button className="btn soft" onClick={() => removeAssignment(item.id)}>غیرفعال‌سازی</button>
+    </div>)}</div>
+    <h3>صفحه‌گستردهٔ خصوصی مربی</h3>
+    <p className="muted">شناسه را از نشانی بین ‎/d/‎ و ‎/edit‎ بردارید. سرویس فقط در همان صفحه‌گستردهٔ تعیین‌شده می‌نویسد.</p>
+    <SubmitForm label="ذخیرهٔ صفحه‌گسترده" onSubmit={async form => {
+      await api('admin/coach-sheets/', 'POST', {
+        coach: form.get('coach'), spreadsheet_id: form.get('spreadsheet_id'),
+      });
+      await load(); toast('صفحه‌گستردهٔ مربی ثبت شد');
+    }}>
+      <label className="field"><span>مربی</span><select name="coach" required defaultValue="">
+        <option value="" disabled>انتخاب مربی</option>
+        {coaches.map(person => <option key={person.code} value={person.code}>{person.name} · {person.code}</option>)}
+      </select></label>
+      <Field label="شناسهٔ صفحه‌گسترده" name="spreadsheet_id" required maxLength={200} />
+    </SubmitForm>
+    <div className="tracking-admin-list">{sheets.map(item => <div className="tracking-admin-row" key={item.coach}>
+      <span>{item.coach_name} · {item.coach}<small>{item.spreadsheet_id}</small></span>
+      <button className="btn soft" onClick={() => removeSheet(item.coach)}>حذف اتصال</button>
+    </div>)}</div>
   </Reveal>;
 }
 
@@ -119,6 +191,7 @@ export function AdminPage() {
       <button className="btn soft" onClick={() => setEditing(member)}>ویرایش دسترسی</button>
       <button className="btn soft" onClick={() => setPasswordFor(member)}>تغییر رمز عبور</button></div>)}</Reveal>
     <ReportManagers />
+    <CoachTrackingAccess />
     {passwordFor && <PasswordResetDialog member={passwordFor} close={() => setPasswordFor(null)} />}
     {editing && <Modal title={'دسترسی ' + editing.name} close={() => setEditing(null)}><SubmitForm onSubmit={async f => {
       await api('admin/members/' + editing.code + '/roles/', 'PUT', {

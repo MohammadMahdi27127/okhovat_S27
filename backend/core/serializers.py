@@ -5,7 +5,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
-from .models import User, REPORT_RESPONSIBILITIES
+from .models import User, REPORT_RESPONSIBILITIES, GROWTH_TRACKING_PARAMETERS
 
 
 class StrictSerializer(serializers.Serializer):
@@ -165,3 +165,34 @@ class ReportManagerInput(StrictSerializer):
     responsibility = serializers.ChoiceField(choices=[key for key, _ in REPORT_RESPONSIBILITIES])
     group = serializers.CharField(max_length=120)
     code = serializers.CharField(max_length=40)
+
+
+TRACKING_PARAMETER_KEYS = [key for key, _ in GROWTH_TRACKING_PARAMETERS]
+
+
+class TrackingConfigInput(StrictSerializer):
+    parameters = serializers.ListField(
+        child=serializers.ChoiceField(choices=TRACKING_PARAMETER_KEYS),
+        max_length=len(TRACKING_PARAMETER_KEYS),
+    )
+    active = serializers.BooleanField(default=True)
+
+    def validate_parameters(self, values):
+        if len(set(values)) != len(values):
+            raise serializers.ValidationError("شاخص تکراری مجاز نیست.")
+        return values
+
+    def validate(self, data):
+        if data["active"] and not data["parameters"]:
+            raise serializers.ValidationError({"parameters": ["حداقل یک شاخص انتخاب کنید."]})
+        return data
+
+
+class CoachStudentAssignmentInput(StrictSerializer):
+    coach = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
+    student = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
+
+
+class CoachSheetInput(StrictSerializer):
+    coach = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
+    spreadsheet_id = serializers.RegexField(r"^[A-Za-z0-9_-]{20,200}$", max_length=200)
