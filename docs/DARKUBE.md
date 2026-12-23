@@ -61,19 +61,21 @@ TRUSTED_PROXY_COUNT=0
 - `TRUST_PROXY_PROTO`: پس از تأیید اینکه پراکسی دارکوب هدر `X-Forwarded-Proto` را خودش بازنویسی می‌کند، مقدار `True` بگذار. اگر HTTPS در پراکسی terminate شود ولی این گزینه خاموش بماند، ممکن است redirect loop ببینی؛ روش صحیح تنظیم پراکسی است، نه خاموش‌کردن امنیت سایت.
 - `TRUSTED_PROXY_COUNT`: فقط با تأیید تعداد پراکسی‌های مورد اعتماد و پاک‌سازی `X-Forwarded-For` تنظیم شود؛ برای یک پراکسی مورد اعتماد مقدار `1`. صفر پیش‌فرض امن است ولی پشت پراکسی می‌تواند محدودیت IP ورود را بین کاربران مشترک کند.
 
-یک فایل service account را فقط به‌صورت Secret خصوصی mount کن؛ هرگز آن را در Git یا image قرار نده. برای گزارش‌های «پیگیری افراد خاص» مسیر فایل را با `GOOGLE_APPLICATION_CREDENTIALS` مشخص کن. اگر credential هنوز تنظیم نشده باشد، ثبت Daily Growth همچنان موفق می‌شود؛ outbox خطا را نگه می‌دارد و پس از فراهم‌شدن تنظیمات دوباره تلاش می‌کند.
+اعتبارنامهٔ service account را یا با متغیر محیطی `GOOGLE_SERVICE_ACCOUNT_JSON` (محتوای کامل JSON، توصیه‌شده) یا با مسیر فایل Secret خصوصی در `GOOGLE_APPLICATION_CREDENTIALS` (روش قدیمی) تنظیم کن؛ هرگز آن را در Git یا image قرار نده. برای گزارش‌های «پیگیری افراد خاص» همین اعتبارنامه استفاده می‌شود. اگر credential هنوز تنظیم نشده باشد، ثبت Daily Growth همچنان موفق می‌شود؛ outbox خطا را نگه می‌دارد و پس از فراهم‌شدن تنظیمات دوباره تلاش می‌کند.
 
 ## ۴.۱. راه‌اندازی گزارش مشترک Google Sheets
 
 این یک اتصال server-to-server است؛ مرورگر کاربر هرگز کلید Google را دریافت نمی‌کند و backend فقط scope `https://www.googleapis.com/auth/spreadsheets` را درخواست می‌کند.
 
 ۱. در Google Cloud Console یک پروژه انتخاب یا ایجاد کن و **Google Sheets API** را برای همان پروژه فعال کن.
-۲. یک Service Account بساز و یک کلید JSON ایجاد کن. فایل را در مدیریت Secret دارکوب بارگذاری کن و آن را فقط خواندنی برای کاربر کانتینر، در مسیر `/run/secrets/google-service-account.json` mount کن. این فایل را به مخزن یا image اضافه نکن.
-۳. متغیر محیطی زیر را در دارکوب تنظیم کن:
+۲. یک Service Account بساز و یک کلید JSON ایجاد کن. این فایل را به مخزن یا image اضافه نکن.
+۳. محتوای کامل JSON را در متغیر محیطی `GOOGLE_SERVICE_ACCOUNT_JSON` در دارکوب قرار بده (روش توصیه‌شده؛ نیازی به mount فایل نیست):
 
 ```dotenv
-GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/google-service-account.json
+GOOGLE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"...@....iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}
 ```
+
+روش قدیمی (مسیر فایلِ mount‌شده) همچنان پشتیبانی می‌شود: فایل را به‌صورت Secret خصوصی و فقط‌خواندنی برای کاربر کانتینر mount کن و مسیر واقعی آن را در `GOOGLE_APPLICATION_CREDENTIALS` بگذار. اگر `GOOGLE_SERVICE_ACCOUNT_JSON` مقدار داشته باشد ولی JSON نامعتبر یا ناقص باشد، اتصال با خطای واضح (`google_credentials_invalid`) متوقف می‌شود و به مسیر فایل بازنمی‌گردد؛ محتوای JSON یا private key هرگز در خطا/لاگ چاپ نمی‌شود.
 
 ۴. یک spreadsheet مشترک بساز (یا از یک spreadsheet موجود استفاده کن). فایل را با **نشانی ایمیل Service Account** که در جزئیات حساب گوگل دیده می‌شود و نقش **Editor** به اشتراک بگذار. همین یک فایل مقصد گزارش همهٔ مربیان و اعضا است؛ نیازی به spreadsheet جداگانه برای هر مربی نیست.
 ۵. وارد برنامه شو و در پنل مدیریت، بخش «گزارش مشترک Google Sheets»، شناسهٔ همین spreadsheet را ثبت کن. شناسه همان بخش میان `/d/` و `/edit` در URL فایل است. پس از ثبت، صف‌های در انتظار به فایل جدید منتقل می‌شوند.

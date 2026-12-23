@@ -4,7 +4,6 @@ Every tracked member is exported into one shared spreadsheet, so rows and
 dashboard entries are unique per member and day rather than per coach.
 """
 import logging
-import os
 from datetime import date
 from datetime import timedelta
 from urllib.parse import quote
@@ -14,6 +13,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
+from . import google_auth
 from . import models as m
 
 log = logging.getLogger("okhovat.growth_sheets")
@@ -37,6 +37,7 @@ DASHBOARD_HEADERS = [
     "وضعیت پیگیری", "وضعیت همگام‌سازی",
 ]
 API = "https://sheets.googleapis.com/v4"
+SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 MAX_ATTEMPTS = 8
 
 
@@ -60,16 +61,13 @@ def growth_snapshot(data, parameters):
 
 
 def _credentials():
-    path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
-    if not path:
-        raise SheetSyncError("google_credentials_missing")
+    from google.auth.transport.requests import Request as GoogleRequest
+
     try:
-        from google.auth.transport.requests import Request as GoogleRequest
-        from google.oauth2.service_account import Credentials
-        credentials = Credentials.from_service_account_file(
-            path, scopes=["https://www.googleapis.com/auth/spreadsheets"]
-        )
+        credentials = google_auth.load_service_account([SHEETS_SCOPE])
         credentials.refresh(GoogleRequest())
+    except google_auth.GoogleCredentialsError as error:
+        raise SheetSyncError(error.code) from None
     except Exception as error:
         # Avoid logging exception strings: transport errors may contain URLs or
         # authentication details. Only the exception class is retained.

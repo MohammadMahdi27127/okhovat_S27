@@ -3,15 +3,17 @@ import csv
 import io
 import json
 import logging
-import os
 import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.request import Request, urlopen
 
+from . import google_auth
+
 SHEET = "1LFe8XI4vdu_-LfMQEPkRxqewg5_BX3BJo-f7NPwmcA4"
 TAB = 643360414
 LIMIT = 2 * 1024 * 1024
+SHEETS_READONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩يىك٫", "01234567890123456789ییک.")
 log = logging.getLogger("okhovat.attendance")
 
@@ -21,12 +23,10 @@ def clean(value):
 
 
 def read_rows():
-    credentials_file = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-    if credentials_file:
+    authenticated = google_auth.credential_source() != "none"
+    if authenticated:
         from google.auth.transport.requests import Request as GoogleRequest
-        from google.oauth2.service_account import Credentials
-        creds = Credentials.from_service_account_file(credentials_file, scopes=[
-            "https://www.googleapis.com/auth/spreadsheets.readonly"])
+        creds = google_auth.load_service_account([SHEETS_READONLY_SCOPE])
         creds.refresh(lambda **kwargs: GoogleRequest()(**{**kwargs, "timeout": 4}))
         url = f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET}/values:batchGetByDataFilter"
         query = {"dataFilters":[{"gridRange":{"sheetId":TAB}}],"valueRenderOption":"FORMATTED_VALUE"}
@@ -39,7 +39,7 @@ def read_rows():
         raw = response.read(LIMIT+1)
     if len(raw)>LIMIT:
         raise ValueError("sheet too large")
-    if credentials_file:
+    if authenticated:
         return json.loads(raw)["valueRanges"][0]["valueRange"].get("values",[])
     return csv.reader(io.StringIO(raw.decode("utf-8-sig")), strict=True)
 

@@ -1,8 +1,12 @@
 """Privacy, persistence, and Google Sheets outbox tests for member tracking."""
+import json
+import os
 from datetime import date
+from io import StringIO
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
@@ -439,3 +443,47 @@ class TrackingFlows(TestCase):
             ).status_code,
             404,
         )
+
+
+class GrowthSheetsStatusCommand(TestCase):
+    def report(self):
+        output = StringIO()
+        call_command("growth_sheets_status", stdout=output)
+        return json.loads(output.getvalue())
+
+    def test_reports_missing_credentials_without_crashing(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+            os.environ.pop("GOOGLE_SERVICE_ACCOUNT_JSON", None)
+            report = self.report()
+        self.assertEqual(report["credential_source"], "none")
+        self.assertIsNone(report["credentials_path"])
+        self.assertEqual(report["auth"], "google_credentials_missing")
+        self.assertIsNone(report["spreadsheet_id"])
+        self.assertIsNone(report["spreadsheet"])
+        self.assertEqual(report["tracked_members"], [])
+        self.assertEqual(report["jobs"], [])
+
+    def test_reports_destination_tabs_members_and_job_errors(self):
+        student = User.objects.create_user("27127", PASSWORD, name="عضو الف")
+        coach = User.objects.create_user("90010", PASSWORD, name="مربی الف", is_coach=True)
+        StudentTrackingConfig.objects.create(
+            student=student, parameters=["study"], updated_by=coach
+        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
+        GrowthSheetSync.objects.create(
+            student=student, day=date(2026, 1, 5), status="failed", attempts=8,
+            last_error="google_http_403",
+        )
+        with patch.dict(os.environ, {"GOOGLE_APPLICATION_CREDENTIALS": "/tmp/key.json"}), patch(
+            "core.growth_sheets._credentials", return_value="token"
+        ), patch("core.growth_sheets._sheet_metadata", return_value=[
+            {"properties": {"title": "Sheet1", "sheetId": 0}},
+        ]):
+            report = self.report()
+        self.assertEqual(report["auth"], "ok")
+        self.assertEqual(report["credential_source"], "file_path")
+        self.assertEqual(report["spreadsheet"], {"tabs": ["Sheet1"]})
+        self.assertEqual(report["tracked_members"], [{"code": "27127", "name": "عضو الف"}])
+        self.assertEqual(report["jobs"][0]["status"], "failed")
+        self.assertEqual(report["jobs"][0]["error"], "google_http_403")
