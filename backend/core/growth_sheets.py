@@ -1,4 +1,8 @@
-"""Private, idempotent Google Sheets reporting for coach-assigned students."""
+"""Idempotent Google Sheets reporting for coach-tracked members.
+
+Every tracked member is exported into one shared spreadsheet, so rows and
+dashboard entries are unique per member and day rather than per coach.
+"""
 import logging
 import os
 from datetime import date
@@ -241,40 +245,35 @@ def _append_idempotently(token, spreadsheet_id, title, row, key):
         }, body={"values": [row]})
 
 
-def _dashboard_rows(coach_id):
-    assignments = m.CoachStudentAssignment.objects.filter(
-        coach_id=coach_id, active=True, student__is_active=True
-    ).select_related("student", "coach", "tracking_config").annotate(
+def _dashboard_rows():
+    configs = m.StudentTrackingConfig.objects.filter(
+        active=True, student__is_active=True, student__is_coach=False, student__is_admin=False,
+    ).select_related("student", "updated_by").annotate(
         latest_submission=Subquery(
             m.Growth.objects.filter(actor_id=OuterRef("student_id"))
             .order_by("-day").values("day")[:1]
         ),
         sync_status=Subquery(
             m.GrowthSheetSync.objects.filter(
-                coach_id=coach_id,
                 student_id=OuterRef("student_id"),
             ).order_by("-day").values("status")[:1]
         ),
-    ).order_by("student__name", "student_id")[:1000]
+    ).order_by("student__name", "student__code")[:1000]
+    labels = dict(m.GROWTH_TRACKING_PARAMETERS)
+    statuses = {
+        "pending": "در انتظار", "processing": "در حال ارسال",
+        "retry": "تلاش دوباره", "synced": "همگام‌شده", "failed": "ناموفق",
+    }
     rows = []
-    for assignment in assignments:
-        try:
-            config = assignment.tracking_config
-        except m.StudentTrackingConfig.DoesNotExist:
-            continue
-        if not config.active:
-            continue
-        latest = assignment.latest_submission
-        sync_status = assignment.sync_status or "در انتظار گزارش"
-        sync_status = {
-            "pending": "در انتظار", "processing": "در حال ارسال",
-            "retry": "تلاش دوباره", "synced": "همگام‌شده", "failed": "ناموفق",
-        }.get(sync_status, sync_status)
-        labels = dict(m.GROWTH_TRACKING_PARAMETERS)
+    for config in configs:
+        latest = config.latest_submission
+        sync_status = config.sync_status or "در انتظار گزارش"
         rows.append([
-            assignment.student.name, assignment.student_id,
-            assignment.coach.name, "، ".join(labels.get(key, key) for key in config.parameters),
-            latest.isoformat() if latest else "", "فعال", sync_status,
+            config.student.name, config.student_id,
+            config.updated_by.name if config.updated_by else "",
+            "، ".join(labels.get(key, key) for key in config.parameters),
+            latest.isoformat() if latest else "", "فعال",
+            statuses.get(sync_status, sync_status),
         ])
     return rows
 
@@ -294,10 +293,10 @@ def _sync_row(job, token):
         "responsibility": values.get("responsibility", ""),
         "leisure": values.get("leisure", ""),
     }
-    key = f"{job.coach_id}:{job.student_id}:{job.day.isoformat()}"
+    key = f"{job.student_id}:{job.day.isoformat()}"
     sheet_date = (job.day - date(1899, 12, 30)).days
     row = [
-        sheet_date, job.student.name, job.student_id, job.coach.name,
+        sheet_date, job.student.name, job.student_id, job.coach.name if job.coach else "",
         parameter_values["study"], parameter_values["sport"], parameter_values["reading"],
         parameter_values["skillTitle"], parameter_values["learned"], parameter_values["practice"],
         parameter_values["responsibility"], parameter_values["leisure"],
@@ -306,7 +305,7 @@ def _sync_row(job, token):
     _append_idempotently(token, job.spreadsheet_id, daily, row, key)
 
     dashboard_values = _get_values(token, job.spreadsheet_id, dashboard, "A1:G1000")
-    dashboard_rows = _dashboard_rows(job.coach_id)
+    dashboard_rows = _dashboard_rows()
     if dashboard_values and dashboard_values[0][0] == SHEET_MARKER and dashboard_values[1][:7] == DASHBOARD_HEADERS:
         # Only rewrite data rows in the integration-owned tab. The marker and
         # exact headers are checked immediately before this operation.
@@ -353,8 +352,8 @@ def process_next():
         m.GrowthSheetSync.objects.filter(pk=job_id).update(
             status="synced", last_error="", synced_at=timezone.now(), updated=timezone.now()
         )
-        log.info("growth_sheet_synced coach=%s student=%s day=%s",
-                 job.coach_id, job.student_id, job.day.isoformat())
+        log.info("growth_sheet_synced student=%s day=%s",
+                 job.student_id, job.day.isoformat())
     return True
 
 
@@ -366,26 +365,27 @@ def _mark_failure(job_id, code):
     job.last_error = code[:80]
     job.next_attempt_at = timezone.now() + timedelta(seconds=delay)
     job.save(update_fields=["status", "last_error", "next_attempt_at", "updated"])
-    log.warning("growth_sheet_sync_failed coach=%s student=%s code=%s attempt=%s",
-                job.coach_id, job.student_id, code, job.attempts)
+    log.warning("growth_sheet_sync_failed student=%s code=%s attempt=%s",
+                job.student_id, code, job.attempts)
 
 
 def _prepare_job_for_sync(job):
-    """Recheck authorization and destination immediately before any Google write."""
-    authorized = m.CoachStudentAssignment.objects.filter(
-        coach_id=job.coach_id, student_id=job.student_id, active=True,
-        coach__is_active=True, coach__is_coach=True,
-        student__is_active=True, student__is_coach=False,
-    ).exists()
+    """Recheck the member, tracking state, and destination before any Google write."""
     now = timezone.now()
-    if not authorized:
+    member = m.User.objects.filter(
+        pk=job.student_id, is_active=True, is_coach=False, is_admin=False
+    ).exists()
+    active_config = m.StudentTrackingConfig.objects.filter(
+        student_id=job.student_id, active=True
+    ).exists()
+    if not member or not active_config:
         m.GrowthSheetSync.objects.filter(pk=job.pk).update(
-            status="failed", last_error="tracking_access_revoked", updated=now
+            status="failed", last_error="tracking_disabled", updated=now
         )
         return False
-    destination = m.CoachSheetDestination.objects.filter(
-        coach_id=job.coach_id
-    ).values_list("spreadsheet_id", flat=True).first()
+    destination = m.ReportSheetDestination.objects.values_list(
+        "spreadsheet_id", flat=True
+    ).first()
     if not destination:
         m.GrowthSheetSync.objects.filter(pk=job.pk).update(
             status="failed", last_error="spreadsheet_not_configured", updated=now

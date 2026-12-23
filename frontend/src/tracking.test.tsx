@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { CoachPage, GrowthPage } from './pages';
+import { AdminPage, CoachPage, GrowthPage } from './pages';
 import { api, today } from './api';
 import { useApp } from './context';
 
@@ -68,7 +68,7 @@ function listResponse(query = '') {
 
 async function openTrackingTab() {
   fireEvent.click(screen.getByRole('button', { name: 'پیگیری افراد خاص' }));
-  await screen.findByLabelText('جست‌وجوی اعضای مجاز');
+  await screen.findByLabelText('جست‌وجوی عضو');
   await waitFor(() => expect(screen.queryByText('در حال بارگذاری…')).not.toBeInTheDocument());
 }
 
@@ -92,15 +92,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('coach-specific growth tracking', () => {
-  it('searches assigned students by name or identifier and renders the private report link', async () => {
+describe('shared growth tracking', () => {
+  it('searches every active member by name or identifier and renders the shared report link', async () => {
     render(<MemoryRouter><CoachPage /></MemoryRouter>);
     await openTrackingTab();
     expect(await screen.findAllByText('عضو الف')).not.toHaveLength(0);
     const link = screen.getByRole('link', { name: 'مشاهده گزارش در Google Sheets' });
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    fireEvent.change(screen.getByLabelText('جست‌وجوی اعضای مجاز'), { target: { value: '27128' } });
+    fireEvent.change(screen.getByLabelText('جست‌وجوی عضو'), { target: { value: '27128' } });
     await waitFor(() => expect(screen.queryByText('عضو الف')).not.toBeInTheDocument());
     expect(screen.getByText('عضو ب')).toBeInTheDocument();
     expect(vi.mocked(api).mock.calls.some(([path]) =>
@@ -158,7 +158,7 @@ describe('coach-specific growth tracking', () => {
     ));
   });
 
-  it('shows a clear empty state for a coach without student assignments', async () => {
+  it('shows a clear empty state when no member matches the search', async () => {
     vi.mocked(api).mockImplementation((async (path: string) => {
       if (String(path).startsWith('oversight/')) return { rows: [], programs: [], reports: [] };
       if (String(path).startsWith('coach/tracking/students/?')) {
@@ -168,8 +168,9 @@ describe('coach-specific growth tracking', () => {
     }) as never);
     render(<MemoryRouter><CoachPage /></MemoryRouter>);
     await openTrackingTab();
-    expect(await screen.findByText(/مدیر سایت باید دسترسی عضو را به شما اختصاص دهد/)).toBeInTheDocument();
+    expect(await screen.findByText('عضوی با این مشخصات پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'مشاهده گزارش در Google Sheets' })).not.toBeInTheDocument();
+    expect(screen.getByText('گزارش Sheets هنوز توسط مدیر پیکربندی نشده است.')).toBeInTheDocument();
   });
 
   it('highlights only coach-requested existing fields in the shared Daily Growth form', async () => {
@@ -186,5 +187,32 @@ describe('coach-specific growth tracking', () => {
     expect(screen.getByLabelText('مطالعه')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ثبت رشد امروز' })).toBeInTheDocument();
     expect(today()).toBeTruthy();
+  });
+});
+
+describe('admin shared report sheet', () => {
+  it('loads, saves, and removes the single shared report sheet without member assignment', async () => {
+    vi.mocked(api).mockImplementation((async (path: string, method?: string) => {
+      if (path === 'admin/reports/') return { members: [], rings: [], groups: [] };
+      if (path === 'admin/report-managers/') return { managers: [], responsibilities: [] };
+      if (path === 'admin/report-sheet/') {
+        if (method === 'POST') return { spreadsheet_id: 'shared-sheet-id-1234567890' };
+        if (method === 'DELETE') return { ok: true };
+        return { sheet: { spreadsheet_id: 'shared-sheet-id-1234567890' } };
+      }
+      return {};
+    }) as never);
+    render(<MemoryRouter><AdminPage /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'گزارش مشترک Google Sheets' })).toBeInTheDocument();
+    expect(screen.queryByText('اختصاص عضو به مربی')).not.toBeInTheDocument();
+    await waitFor(() => expect((
+      screen.getByLabelText('شناسهٔ صفحه‌گسترده') as HTMLInputElement
+    ).value).toBe('shared-sheet-id-1234567890'));
+    fireEvent.click(screen.getByRole('button', { name: 'ذخیرهٔ صفحه‌گسترده' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith(
+      'admin/report-sheet/', 'POST', { spreadsheet_id: 'shared-sheet-id-1234567890' },
+    ));
+    fireEvent.click(await screen.findByRole('button', { name: 'حذف اتصال' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('admin/report-sheet/', 'DELETE'));
   });
 });

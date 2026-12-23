@@ -79,20 +79,20 @@ function SpecialTracking() {
   const labels = Object.fromEntries((result?.parameters || []).map(item => [item.value, item.label]));
 
   return <>
-    <p className="muted tracking-intro">شاخص‌های رشد را برای هر عضو به‌صورت مستقل مشخص کنید.</p>
+    <p className="muted tracking-intro">شاخص‌های رشد را برای هر عضو به‌صورت مستقل مشخص کنید. گزارش پیگیری همهٔ اعضا در صفحه‌گستردهٔ مشترک نوشته می‌شود.</p>
     <Reveal className="card tracking-search">
-      <label className="field">جست‌وجوی اعضای مجاز
-        <input aria-label="جست‌وجوی اعضای مجاز" value={search}
+      <label className="field">جست‌وجوی عضو
+        <input aria-label="جست‌وجوی عضو" value={search}
           onChange={event => setSearch(event.target.value)} placeholder="نام یا کد گروهی" />
       </label>
       {result?.google_sheet_url && <a className="btn soft" href={result.google_sheet_url}
         target="_blank" rel="noopener noreferrer">مشاهده گزارش در Google Sheets</a>}
-      {!result?.google_sheet_url && <p className="muted">گزارش Sheets هنوز برای این مربی پیکربندی نشده است.</p>}
+      {!result?.google_sheet_url && <p className="muted">گزارش Sheets هنوز توسط مدیر پیکربندی نشده است.</p>}
     </Reveal>
     {error && <p className="login-error" role="alert">{error}</p>}
     {notice && <p className="saved-note" role="status">{notice}</p>}
     <Reveal className="card">
-      <div className="sectionhead"><h2>فهرست اعضای واگذارشده</h2><span className="badge">{fa(result?.students.length || 0)} عضو</span></div>
+      <div className="sectionhead"><h2>همهٔ اعضای فعال</h2><span className="badge">{fa(result?.students.length || 0)} عضو</span></div>
       {loading ? <Loading /> : result?.students.length ? <div className="tracking-student-list">
         {result.students.map(student => <article className="tracking-student" key={student.code}>
           <div className="tracking-student-info">
@@ -115,7 +115,7 @@ function SpecialTracking() {
               <button className="btn soft" onClick={() => retry(student)}>تلاش دوباره برای Sheets</button>}
           </div>
         </article>)}
-      </div> : <p className="muted">عضوی در فهرست مجاز شما پیدا نشد. مدیر سایت باید دسترسی عضو را به شما اختصاص دهد.</p>}
+      </div> : <p className="muted">عضوی با این مشخصات پیدا نشد.</p>}
     </Reveal>
     <Reveal className="card">
       <div className="sectionhead"><h2>اعضای انتخاب‌شده</h2><span className="badge">{fa(selected.length)}</span></div>

@@ -188,11 +188,5 @@ class TrackingConfigInput(StrictSerializer):
         return data
 
 
-class CoachStudentAssignmentInput(StrictSerializer):
-    coach = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
-    student = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
-
-
-class CoachSheetInput(StrictSerializer):
-    coach = serializers.RegexField(r"^[0-9]{1,40}$", max_length=40)
+class ReportSheetInput(StrictSerializer):
     spreadsheet_id = serializers.RegexField(r"^[A-Za-z0-9_-]{20,200}$", max_length=200)

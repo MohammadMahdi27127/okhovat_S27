@@ -1,19 +1,20 @@
-"""Privacy, persistence, and Google Sheets outbox tests for student tracking."""
+"""Privacy, persistence, and Google Sheets outbox tests for member tracking."""
 from datetime import date
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from . import growth_sheets
 from .models import (
-    CoachSheetDestination, CoachStudentAssignment, Growth, GrowthSheetSync,
-    StudentTrackingConfig, User,
+    Growth, GrowthSheetSync, ReportSheetDestination, StudentTrackingConfig, User,
 )
 
 PASSWORD = "Test-only$Password83"
+SHEET_ID = "Abcdefghijklmnopqrstuvwxyz_123456"
 
 
 class TrackingFlows(TestCase):
@@ -24,9 +25,6 @@ class TrackingFlows(TestCase):
         self.other_coach = User.objects.create_user("90011", PASSWORD, name="مربی ب", is_coach=True)
         self.student = User.objects.create_user("27127", PASSWORD, name="عضو الف", ring="الف")
         self.other_student = User.objects.create_user("27128", PASSWORD, name="عضو ب", ring="ب")
-        self.assignment = CoachStudentAssignment.objects.create(
-            coach=self.coach, student=self.student, assigned_by=self.admin
-        )
         self.client = APIClient(enforce_csrf_checks=True)
 
     def signin(self, user):
@@ -38,49 +36,85 @@ class TrackingFlows(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.client.credentials(HTTP_X_CSRFTOKEN=response.json()["csrf"])
 
-    def test_coach_search_is_limited_to_explicit_assignments(self):
-        CoachStudentAssignment.objects.create(
-            coach=self.other_coach, student=self.other_student, assigned_by=self.admin
-        )
-        self.signin(self.coach)
-        response = self.client.get("/api/coach/tracking/students/?search=عضو")
+    def tracked_codes(self, query=""):
+        response = self.client.get("/api/coach/tracking/students/?search=" + query)
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual([item["code"] for item in response.json()["students"]], [self.student.code])
-        by_code = self.client.get("/api/coach/tracking/students/?search=27128")
-        self.assertEqual(by_code.json()["students"], [])
+        return [item["code"] for item in response.json()["students"]]
 
-    def test_unassigned_students_and_other_coaches_are_denied(self):
+    def test_every_coach_reaches_every_active_member_without_assignment(self):
         self.signin(self.coach)
         self.assertEqual(
-            self.client.get(f"/api/coach/tracking/students/{self.other_student.code}/").status_code,
-            404,
+            sorted(self.tracked_codes("عضو")), [self.student.code, self.other_student.code]
         )
+        self.assertEqual(self.tracked_codes("27128"), [self.other_student.code])
         self.signin(self.other_coach)
         self.assertEqual(
-            self.client.get(f"/api/coach/tracking/students/{self.student.code}/").status_code,
+            sorted(self.tracked_codes("عضو")), [self.student.code, self.other_student.code]
+        )
+
+    def test_coach_and_admin_accounts_are_not_trackable_members(self):
+        self.signin(self.coach)
+        self.assertNotIn(self.other_coach.code, self.tracked_codes("مربی"))
+        self.assertNotIn(self.admin.code, self.tracked_codes("مدیر"))
+        self.assertEqual(
+            self.client.get(f"/api/coach/tracking/students/{self.other_coach.code}/").status_code,
             404,
         )
 
+    def test_inactive_member_disappears_from_the_tracking_list(self):
+        self.other_student.is_active = False
+        self.other_student.save(update_fields=["is_active"])
+        self.signin(self.coach)
+        self.assertEqual(self.tracked_codes("عضو"), [self.student.code])
+        self.assertEqual(
+            self.client.get(
+                f"/api/coach/tracking/students/{self.other_student.code}/"
+            ).status_code,
+            404,
+        )
+
+    def test_students_and_anonymous_users_cannot_reach_coach_tracking(self):
+        self.signin(self.student)
+        self.assertEqual(self.client.get("/api/coach/tracking/students/").status_code, 403)
+        self.assertEqual(
+            self.client.get(f"/api/coach/tracking/students/{self.student.code}/").status_code, 403,
+        )
+        self.client.credentials()
+        self.assertEqual(self.client.get("/api/coach/tracking/students/").status_code, 403)
+
     def test_config_is_independent_per_student(self):
-        second = User.objects.create_user("27129", PASSWORD, name="عضو ج", ring="الف")
-        CoachStudentAssignment.objects.create(coach=self.coach, student=second, assigned_by=self.admin)
         self.signin(self.coach)
         first_response = self.client.put(
             f"/api/coach/tracking/students/{self.student.code}/",
             {"parameters": ["study", "sport", "responsibility"], "active": True}, format="json",
         )
         second_response = self.client.put(
-            f"/api/coach/tracking/students/{second.code}/",
+            f"/api/coach/tracking/students/{self.other_student.code}/",
             {"parameters": ["skill", "reading"], "active": True}, format="json",
         )
         self.assertEqual(first_response.status_code, 200, first_response.content)
         self.assertEqual(second_response.status_code, 200, second_response.content)
-        configs = {
-            row.assignment.student_id: set(row.parameters)
-            for row in StudentTrackingConfig.objects.select_related("assignment")
-        }
+        configs = {row.student_id: set(row.parameters) for row in StudentTrackingConfig.objects.all()}
         self.assertEqual(configs[self.student.code], {"study", "sport", "responsibility"})
-        self.assertEqual(configs[second.code], {"skill", "reading"})
+        self.assertEqual(configs[self.other_student.code], {"skill", "reading"})
+
+    def test_a_second_coach_updates_the_same_config_instead_of_duplicating_it(self):
+        self.signin(self.coach)
+        self.client.put(
+            f"/api/coach/tracking/students/{self.student.code}/",
+            {"parameters": ["study"], "active": True}, format="json",
+        )
+        self.signin(self.other_coach)
+        response = self.client.put(
+            f"/api/coach/tracking/students/{self.student.code}/",
+            {"parameters": ["reading"], "active": True}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        config = StudentTrackingConfig.objects.get(student=self.student)
+        self.assertEqual(config.parameters, ["reading"])
+        self.assertEqual(config.updated_by_id, self.other_coach.code)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            StudentTrackingConfig.objects.create(student=self.student, parameters=["sport"])
 
     def test_config_rejects_unknown_or_duplicate_fields_and_empty_active_set(self):
         self.signin(self.coach)
@@ -91,16 +125,14 @@ class TrackingFlows(TestCase):
             {"parameters": [], "active": True},
         ):
             self.assertEqual(self.client.put(url, body, format="json").status_code, 400)
+        self.assertEqual(StudentTrackingConfig.objects.count(), 0)
 
     def test_student_cannot_edit_config_and_sees_only_own_active_parameters(self):
         StudentTrackingConfig.objects.create(
-            assignment=self.assignment, parameters=["study", "skill"], active=True
-        )
-        other_config = CoachStudentAssignment.objects.create(
-            coach=self.other_coach, student=self.other_student, assigned_by=self.admin
+            student=self.student, parameters=["study", "skill"], active=True
         )
         StudentTrackingConfig.objects.create(
-            assignment=other_config, parameters=["sport"], active=True
+            student=self.other_student, parameters=["sport"], active=True
         )
         self.signin(self.student)
         self.assertEqual(
@@ -118,12 +150,10 @@ class TrackingFlows(TestCase):
             403,
         )
 
-    def test_disabled_assignment_and_config_hide_student_fields(self):
+    def test_disabled_config_hides_the_member_fields(self):
         StudentTrackingConfig.objects.create(
-            assignment=self.assignment, parameters=["reading"], active=True
+            student=self.student, parameters=["reading"], active=False
         )
-        self.assignment.active = False
-        self.assignment.save(update_fields=["active", "updated"])
         self.signin(self.student)
         self.assertEqual(self.client.get("/api/growth/tracking/").json()["parameters"], [])
 
@@ -139,33 +169,40 @@ class TrackingFlows(TestCase):
 
     def test_growth_is_saved_and_queued_in_one_database_transaction(self):
         StudentTrackingConfig.objects.create(
-            assignment=self.assignment, parameters=["study", "skill"], active=True
+            student=self.student, parameters=["study", "skill"],
+            active=True, updated_by=self.coach,
         )
-        CoachSheetDestination.objects.create(
-            coach=self.coach, spreadsheet_id="Abcdefghijklmnopqrstuvwxyz_123456"
-        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
         self.signin(self.student)
         response = self.client.put("/api/growth/", self.growth_payload(), format="json")
         self.assertEqual(response.status_code, 200, response.content)
         record = Growth.objects.get(actor=self.student)
-        job = GrowthSheetSync.objects.get(student=self.student, coach=self.coach)
+        job = GrowthSheetSync.objects.get(student=self.student)
         self.assertEqual(record.study, 2.25)
         self.assertEqual(job.status, "pending")
         self.assertEqual(job.parameters, ["skill", "study"])
-        self.assertEqual(job.spreadsheet_id, "Abcdefghijklmnopqrstuvwxyz_123456")
+        self.assertEqual(job.spreadsheet_id, SHEET_ID)
+        self.assertEqual(job.coach_id, self.coach.code)
         self.assertEqual(job.payload["study"], 2.25)
         self.assertEqual(job.payload["skillTitle"], "خطاطی")
         self.assertEqual(job.payload["proofName"], "evidence.jpg")
         self.assertNotIn("sport", job.payload)
         self.assertNotIn("proof", job.payload)
 
+    def test_member_without_a_config_submits_growth_without_any_sheet_job(self):
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
+        self.signin(self.student)
+        self.assertEqual(
+            self.client.put("/api/growth/", self.growth_payload(), format="json").status_code, 200
+        )
+        self.assertTrue(Growth.objects.filter(actor=self.student).exists())
+        self.assertFalse(GrowthSheetSync.objects.exists())
+
     def test_sheets_failure_does_not_roll_back_growth_and_is_retryable(self):
         StudentTrackingConfig.objects.create(
-            assignment=self.assignment, parameters=["study"], active=True
+            student=self.student, parameters=["study"], active=True, updated_by=self.coach
         )
-        CoachSheetDestination.objects.create(
-            coach=self.coach, spreadsheet_id="Abcdefghijklmnopqrstuvwxyz_123456"
-        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
         self.signin(self.student)
         response = self.client.put("/api/growth/", self.growth_payload(), format="json")
         self.assertEqual(response.status_code, 200)
@@ -178,39 +215,54 @@ class TrackingFlows(TestCase):
         self.assertEqual(job.last_error, "google_credentials_missing")
         self.assertEqual(job.attempts, 1)
 
-    def test_revoked_assignment_stops_queued_export_before_google_auth(self):
+    def test_disabled_tracking_stops_a_queued_export_before_google_auth(self):
         job = GrowthSheetSync.objects.create(
             coach=self.coach, student=self.student, day=date(2026, 1, 3),
-            spreadsheet_id="old-private-sheet", payload={"study": 2},
+            spreadsheet_id=SHEET_ID, payload={"study": 2},
         )
-        self.assignment.active = False
-        self.assignment.save(update_fields=["active", "updated"])
+        StudentTrackingConfig.objects.create(
+            student=self.student, parameters=["study"], active=False
+        )
         with patch("core.growth_sheets._credentials") as credentials:
             self.assertTrue(growth_sheets.process_next())
         credentials.assert_not_called()
         job.refresh_from_db()
         self.assertEqual(job.status, "failed")
-        self.assertEqual(job.last_error, "tracking_access_revoked")
+        self.assertEqual(job.last_error, "tracking_disabled")
 
-    def test_queued_export_moves_to_the_coachs_current_sheet(self):
+    def test_queued_export_moves_to_the_shared_sheet_when_it_changes(self):
+        StudentTrackingConfig.objects.create(
+            student=self.student, parameters=["study"], active=True
+        )
         job = GrowthSheetSync.objects.create(
             coach=self.coach, student=self.student, day=date(2026, 1, 4),
-            spreadsheet_id="old-private-sheet", payload={"study": 2},
+            spreadsheet_id="old-shared-sheet", payload={"study": 2},
         )
-        CoachSheetDestination.objects.create(
-            coach=self.coach, spreadsheet_id="new-private-sheet"
-        )
+        ReportSheetDestination.objects.create(spreadsheet_id="new-shared-sheet")
         with patch("core.growth_sheets._credentials") as credentials:
             self.assertTrue(growth_sheets.process_next())
         credentials.assert_not_called()
         job.refresh_from_db()
         self.assertEqual(job.status, "pending")
-        self.assertEqual(job.spreadsheet_id, "new-private-sheet")
+        self.assertEqual(job.spreadsheet_id, "new-shared-sheet")
         self.assertEqual(job.attempts, 0)
+
+    def test_missing_shared_sheet_is_recorded_without_losing_the_job(self):
+        StudentTrackingConfig.objects.create(
+            student=self.student, parameters=["study"], active=True
+        )
+        job = GrowthSheetSync.objects.create(
+            coach=self.coach, student=self.student, day=date(2026, 1, 6), payload={"study": 2},
+        )
+        with patch("core.growth_sheets._credentials") as credentials:
+            self.assertTrue(growth_sheets.process_next())
+        credentials.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.last_error, "spreadsheet_not_configured")
 
     def test_growth_updates_same_daily_outbox_row(self):
         StudentTrackingConfig.objects.create(
-            assignment=self.assignment, parameters=["study"], active=True
+            student=self.student, parameters=["study"], active=True, updated_by=self.coach
         )
         self.signin(self.student)
         first = self.growth_payload()
@@ -220,6 +272,28 @@ class TrackingFlows(TestCase):
         self.assertEqual(GrowthSheetSync.objects.filter(student=self.student).count(), 1)
         self.assertEqual(GrowthSheetSync.objects.get(student=self.student).payload["study"], 3.75)
         self.assertEqual(Growth.objects.filter(actor=self.student).count(), 1)
+
+    def test_shared_sheet_row_is_keyed_per_member_and_day(self):
+        StudentTrackingConfig.objects.create(
+            student=self.student, parameters=["study"], active=True, updated_by=self.coach
+        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
+        GrowthSheetSync.objects.create(
+            coach=self.coach, student=self.student, day=date(2026, 1, 5),
+            spreadsheet_id=SHEET_ID, payload={"study": 3, "submitted_at": "now"},
+        )
+        with patch("core.growth_sheets._credentials", return_value="token"), patch(
+            "core.growth_sheets._ensure_sheets", return_value=("dashboard", "daily")
+        ), patch("core.growth_sheets._get_values", return_value=[]), patch(
+            "core.growth_sheets._request"
+        ) as request:
+            self.assertTrue(growth_sheets.process_next())
+        appended = [call for call in request.call_args_list if ":append" in call.args[1]]
+        self.assertEqual(len(appended), 1)
+        row = appended[0].kwargs["body"]["values"][0]
+        self.assertEqual(row[-1], f"{self.student.code}:2026-01-05")
+        self.assertEqual(row[2], self.student.code)
+        self.assertEqual(GrowthSheetSync.objects.get(student=self.student).status, "synced")
 
     def test_sync_retry_updates_existing_google_row_instead_of_appending(self):
         with patch("core.growth_sheets._get_values", return_value=[
@@ -282,7 +356,7 @@ class TrackingFlows(TestCase):
             "core.growth_sheets._request"
         ) as request:
             growth_sheets._append_idempotently(
-                "token", "spreadsheet", "پیگیری - روزانه", row, "90010:27127:2026-12-23"
+                "token", "spreadsheet", "پیگیری - روزانه", row, "27127:2026-12-23"
             )
         args, kwargs = request.call_args
         self.assertEqual(args[0], "POST")
@@ -290,49 +364,52 @@ class TrackingFlows(TestCase):
         self.assertEqual(kwargs["body"], {"values": [row]})
         self.assertEqual(kwargs["params"]["valueInputOption"], "RAW")
 
-    def test_admin_assignments_and_private_spreadsheets(self):
+    def test_admin_configures_a_single_shared_sheet(self):
         self.signin(self.admin)
-        assignment = self.client.post("/api/admin/coach-students/", {
-            "coach": self.coach.code, "student": self.other_student.code,
-        }, format="json")
-        self.assertEqual(assignment.status_code, 201, assignment.content)
-        duplicate_owner = self.client.post("/api/admin/coach-students/", {
-            "coach": self.other_coach.code, "student": self.student.code,
-        }, format="json")
-        self.assertEqual(duplicate_owner.status_code, 200)
+        created = self.client.post(
+            "/api/admin/report-sheet/", {"spreadsheet_id": SHEET_ID}, format="json"
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        updated = self.client.post(
+            "/api/admin/report-sheet/", {"spreadsheet_id": SHEET_ID}, format="json"
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(ReportSheetDestination.objects.count(), 1)
         self.assertEqual(
-            CoachStudentAssignment.objects.get(student=self.student).coach_id,
-            self.other_coach.code,
+            self.client.get("/api/admin/report-sheet/").json(),
+            {"sheet": {"spreadsheet_id": SHEET_ID}},
         )
-        sheet_id = "Abcdefghijklmnopqrstuvwxyz_123456"
-        configured = self.client.post("/api/admin/coach-sheets/", {
-            "coach": self.coach.code, "spreadsheet_id": sheet_id,
-        }, format="json")
-        self.assertEqual(configured.status_code, 201, configured.content)
-        duplicate_sheet = self.client.post("/api/admin/coach-sheets/", {
-            "coach": self.other_coach.code, "spreadsheet_id": sheet_id,
-        }, format="json")
-        self.assertEqual(duplicate_sheet.status_code, 400)
+        self.assertEqual(
+            self.client.post(
+                "/api/admin/report-sheet/", {"spreadsheet_id": "too-short"}, format="json"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(self.client.delete("/api/admin/report-sheet/").status_code, 200)
+        self.assertEqual(ReportSheetDestination.objects.count(), 0)
 
-    def test_student_and_coach_only_see_their_own_sheet_url(self):
-        CoachSheetDestination.objects.create(
-            coach=self.coach, spreadsheet_id="Abcdefghijklmnopqrstuvwxyz_123456"
-        )
+    def test_shared_sheet_url_is_only_exposed_when_configured(self):
         self.signin(self.coach)
+        self.assertIsNone(self.client.get("/api/coach/tracking/students/").json()["google_sheet_url"])
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
         response = self.client.get("/api/coach/tracking/students/")
-        self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json()["google_sheet_url"],
-            "https://docs.google.com/spreadsheets/d/Abcdefghijklmnopqrstuvwxyz_123456/edit",
+            f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit",
         )
         self.signin(self.student)
         self.assertEqual(self.client.get("/api/growth/tracking/").json(), {"parameters": []})
 
-    def test_manual_retry_only_affects_assigned_student_failed_jobs(self):
+    def test_manual_retry_only_affects_failed_jobs_of_that_member(self):
         job = GrowthSheetSync.objects.create(
             coach=self.coach, student=self.student, day=date(2026, 1, 2),
             status="failed", attempts=8, last_error="temporary",
         )
+        other = GrowthSheetSync.objects.create(
+            coach=self.coach, student=self.other_student, day=date(2026, 1, 2),
+            status="failed", attempts=8, last_error="temporary",
+        )
+        ReportSheetDestination.objects.create(spreadsheet_id=SHEET_ID)
         self.signin(self.coach)
         response = self.client.post(
             f"/api/coach/tracking/students/{self.student.code}/retry/", {}, format="json"
@@ -342,16 +419,23 @@ class TrackingFlows(TestCase):
         self.assertEqual(job.status, "pending")
         self.assertEqual(job.attempts, 0)
         self.assertEqual(job.last_error, "")
+        self.assertEqual(job.spreadsheet_id, SHEET_ID)
+        other.refresh_from_db()
+        self.assertEqual(other.status, "failed")
+
+    def test_only_admins_can_configure_the_shared_sheet(self):
+        self.signin(self.coach)
+        self.assertEqual(self.client.get("/api/admin/report-sheet/").status_code, 403)
         self.assertEqual(
             self.client.post(
-                f"/api/coach/tracking/students/{self.other_student.code}/retry/", {}, format="json"
+                "/api/admin/report-sheet/", {"spreadsheet_id": SHEET_ID}, format="json"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete("/api/admin/report-sheet/").status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                f"/api/coach/tracking/students/{self.other_coach.code}/retry/", {}, format="json"
             ).status_code,
             404,
         )
-
-    def test_unauthorized_users_cannot_manage_assignments_or_sheet_destinations(self):
-        self.signin(self.coach)
-        self.assertEqual(self.client.get("/api/admin/coach-students/").status_code, 403)
-        self.assertEqual(self.client.post("/api/admin/coach-sheets/", {}, format="json").status_code, 403)
-        self.signin(self.student)
-        self.assertEqual(self.client.get("/api/coach/tracking/students/").status_code, 403)

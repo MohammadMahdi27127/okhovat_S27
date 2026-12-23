@@ -527,39 +527,16 @@ GROWTH_TRACKING_PARAMETERS = [
 ]
 
 
-class CoachStudentAssignment(models.Model):
-    """Admin-granted authority for one coach to manage one student."""
-
-    id = models.CharField("شناسه", max_length=32, primary_key=True, default=identifier)
-    coach = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="tracking_students", verbose_name="مربی"
-    )
-    student = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="tracking_coaches", verbose_name="عضو"
-    )
-    assigned_by = models.ForeignKey(
-        User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="ثبت‌کننده"
-    )
-    active = models.BooleanField("فعال", default=True)
-    created = models.DateTimeField("زمان ایجاد", default=timezone.now)
-    updated = models.DateTimeField("آخرین تغییر", auto_now=True)
-
-    class Meta:
-        db_table = "ok_coach_students"
-        ordering = ["student__name", "student_id"]
-        verbose_name = "دسترسی مربی به عضو"
-        constraints = [
-            models.UniqueConstraint(fields=["student"], name="one_tracking_coach_per_student"),
-        ]
-        indexes = [models.Index(fields=["coach", "active"], name="ok_coach_students_idx")]
-
-
 class StudentTrackingConfig(models.Model):
-    """Validated, per-student selection of existing Daily Growth parameters."""
+    """Validated, per-student selection of existing Daily Growth parameters.
 
-    assignment = models.OneToOneField(
-        CoachStudentAssignment, on_delete=models.CASCADE, related_name="tracking_config",
-        verbose_name="دسترسی مربی"
+    Every coach may track any active member, so the configuration is stored per
+    student instead of per coach/student pair. The coach that saved it last is
+    kept for audit and for the coach column of the shared report sheet.
+    """
+
+    student = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name="tracking_config", verbose_name="عضو"
     )
     parameters = models.JSONField("شاخص‌های پیگیری", default=list)
     active = models.BooleanField("پیگیری فعال", default=True)
@@ -574,14 +551,11 @@ class StudentTrackingConfig(models.Model):
         verbose_name = "تنظیم پیگیری عضو"
 
 
-class CoachSheetDestination(models.Model):
-    """One private Google spreadsheet destination per coach."""
+class ReportSheetDestination(models.Model):
+    """The single shared Google spreadsheet that receives every tracked report."""
 
-    coach = models.OneToOneField(
-        User, on_delete=models.CASCADE, primary_key=True, related_name="tracking_sheet",
-        verbose_name="مربی"
-    )
-    spreadsheet_id = models.CharField("شناسهٔ صفحه‌گسترده", max_length=200)
+    key = models.CharField("کلید", max_length=16, primary_key=True, default="shared")
+    spreadsheet_id = models.CharField("شناسهٔ صفحه‌گسترده", max_length=200, unique=True)
     updated_by = models.ForeignKey(
         User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="آخرین ویرایشگر"
     )
@@ -589,11 +563,8 @@ class CoachSheetDestination(models.Model):
     updated = models.DateTimeField("آخرین تغییر", auto_now=True)
 
     class Meta:
-        db_table = "ok_coach_sheet_destinations"
-        verbose_name = "گزارش Google Sheets مربی"
-        constraints = [
-            models.UniqueConstraint(fields=["spreadsheet_id"], name="one_coach_per_tracking_sheet"),
-        ]
+        db_table = "ok_report_sheet_destination"
+        verbose_name = "گزارش مشترک Google Sheets"
 
 
 class GrowthSheetSync(models.Model):
@@ -608,7 +579,8 @@ class GrowthSheetSync(models.Model):
     ]
     id = models.CharField("شناسه", max_length=32, primary_key=True, default=identifier)
     coach = models.ForeignKey(
-        User, on_delete=models.PROTECT, related_name="coached_growth_sheet_syncs", verbose_name="مربی"
+        User, null=True, on_delete=models.SET_NULL, related_name="coached_growth_sheet_syncs",
+        verbose_name="مربی"
     )
     student = models.ForeignKey(
         User, on_delete=models.PROTECT, related_name="student_growth_sheet_syncs", verbose_name="عضو"
@@ -631,10 +603,10 @@ class GrowthSheetSync(models.Model):
         verbose_name = "صف همگام‌سازی رشد"
         constraints = [
             models.UniqueConstraint(
-                fields=["coach", "student", "day"], name="one_growth_sheet_sync_per_day"
+                fields=["student", "day"], name="one_growth_sheet_sync_per_day"
             ),
         ]
         indexes = [
             models.Index(fields=["status", "next_attempt_at"], name="ok_growth_sync_due_idx"),
-            models.Index(fields=["coach", "student", "-day"], name="ok_growth_sync_student_idx"),
+            models.Index(fields=["student", "-day"], name="ok_growth_sync_student_idx"),
         ]

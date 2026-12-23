@@ -210,22 +210,19 @@ def growth(request):
             actor=request.user, day=data["day"],
             defaults={"sport": data["sport"], "study": data["study"], "reading": data["reading"], "payload": payload},
         )
-        tracking = m.StudentTrackingConfig.objects.filter(
-            assignment__student=request.user,
-            assignment__active=True,
-            assignment__coach__is_active=True,
-            active=True,
-        ).select_related("assignment", "assignment__coach")
-        for config in tracking:
-            sheet_id = m.CoachSheetDestination.objects.filter(
-                coach_id=config.assignment.coach_id
-            ).values_list("spreadsheet_id", flat=True).first() or ""
+        config = m.StudentTrackingConfig.objects.filter(
+            student=request.user, active=True, student__is_active=True
+        ).first()
+        if config:
+            sheet_id = m.ReportSheetDestination.objects.values_list(
+                "spreadsheet_id", flat=True
+            ).first() or ""
             selected = set(config.parameters)
             m.GrowthSheetSync.objects.update_or_create(
-                coach_id=config.assignment.coach_id,
                 student=request.user,
                 day=data["day"],
                 defaults={
+                    "coach": config.updated_by,
                     "spreadsheet_id": sheet_id,
                     "payload": growth_sheets.growth_snapshot(data, selected),
                     "parameters": sorted(selected),
@@ -953,12 +950,20 @@ def _tracking_choices():
     return [{"value": key, "label": label} for key, label in m.GROWTH_TRACKING_PARAMETERS]
 
 
-def _tracking_assignment(coach, code):
-    return get_object_or_404(
-        m.CoachStudentAssignment.objects.select_related("student", "coach"),
-        coach=coach, student_id=code, active=True,
-        student__is_active=True, student__is_coach=False,
-    )
+def _tracking_students():
+    """Every coach may track any active, non-coach, non-admin member."""
+    return m.User.objects.filter(is_active=True, is_coach=False, is_admin=False)
+
+
+def _tracking_student(code):
+    return get_object_or_404(_tracking_students(), pk=code)
+
+
+def _sheet_url():
+    spreadsheet = m.ReportSheetDestination.objects.values_list(
+        "spreadsheet_id", flat=True
+    ).first()
+    return f"https://docs.google.com/spreadsheets/d/{spreadsheet}/edit" if spreadsheet else None
 
 
 @api_view(["GET"])
@@ -967,88 +972,80 @@ def coach_tracking_students(request):
     query = (request.query_params.get("search") or "").strip()
     if len(query) > 100:
         raise ValidationError("عبارت جست‌وجو بیش از حد طولانی است.")
-    rows = m.CoachStudentAssignment.objects.filter(
-        coach=request.user, active=True, student__is_active=True, student__is_coach=False
-    ).select_related("student", "tracking_config").annotate(
+    rows = _tracking_students().annotate(
         latest_submission=Subquery(
-            m.Growth.objects.filter(actor_id=OuterRef("student_id"))
-            .order_by("-day").values("day")[:1]
+            m.Growth.objects.filter(actor_id=OuterRef("pk")).order_by("-day").values("day")[:1]
         ),
         sync_status=Subquery(
-            m.GrowthSheetSync.objects.filter(coach=request.user, student_id=OuterRef("student_id"))
+            m.GrowthSheetSync.objects.filter(student_id=OuterRef("pk"))
             .order_by("-day").values("status")[:1]
         ),
-    )
+    ).select_related("tracking_config")
     if query:
-        rows = rows.filter(Q(student__name__icontains=query) | Q(student__code__icontains=query))
-    destination = m.CoachSheetDestination.objects.filter(coach=request.user).values_list(
-        "spreadsheet_id", flat=True
-    ).first()
+        rows = rows.filter(Q(name__icontains=query) | Q(code__icontains=query))
     result = []
-    for assignment in rows[:2000]:
+    for student in rows.order_by("name", "code")[:2000]:
         try:
-            config = assignment.tracking_config
+            config = student.tracking_config
         except m.StudentTrackingConfig.DoesNotExist:
             config = None
         result.append({
-            "code": assignment.student_id,
-            "name": assignment.student.name,
-            "ring": assignment.student.ring,
-            "team": assignment.student.team,
+            "code": student.code,
+            "name": student.name,
+            "ring": student.ring,
+            "team": student.team,
             "parameters": config.parameters if config else [],
             "tracking_active": bool(config and config.active),
-            "latest_submission": assignment.latest_submission.isoformat() if assignment.latest_submission else None,
-            "sync_status": assignment.sync_status or None,
+            "latest_submission": student.latest_submission.isoformat() if student.latest_submission else None,
+            "sync_status": student.sync_status or None,
         })
     return Response({
         "students": result,
         "parameters": _tracking_choices(),
-        "google_sheet_url": (
-            f"https://docs.google.com/spreadsheets/d/{destination}/edit" if destination else None
-        ),
+        "google_sheet_url": _sheet_url(),
     })
 
 
 @api_view(["GET", "PUT"])
 @permission_classes([CoachOnly])
 def coach_tracking_config(request, code):
-    assignment = _tracking_assignment(request.user, code)
+    student = _tracking_student(code)
     try:
-        config = assignment.tracking_config
+        config = student.tracking_config
     except m.StudentTrackingConfig.DoesNotExist:
         config = None
     if request.method == "GET":
         return Response({
-            "student": {"code": assignment.student_id, "name": assignment.student.name},
+            "student": {"code": student.code, "name": student.name},
             "parameters": config.parameters if config else [],
             "active": bool(config and config.active),
             "choices": _tracking_choices(),
         })
     values = validated(s.TrackingConfigInput, request)
     config, _ = m.StudentTrackingConfig.objects.update_or_create(
-        assignment=assignment,
+        student=student,
         defaults={
             "parameters": values["parameters"],
             "active": values["active"],
             "updated_by": request.user,
         },
     )
-    audit(request.user, "tracking_config_saved", assignment.student_id)
+    audit(request.user, "tracking_config_saved", student.code)
     return Response({"parameters": config.parameters, "active": config.active})
 
 
 @api_view(["POST"])
 @permission_classes([CoachOnly])
 def coach_tracking_retry(request, code):
-    assignment = _tracking_assignment(request.user, code)
-    destination = m.CoachSheetDestination.objects.filter(coach=request.user).values_list(
+    student = _tracking_student(code)
+    destination = m.ReportSheetDestination.objects.values_list(
         "spreadsheet_id", flat=True
     ).first() or ""
     changed = m.GrowthSheetSync.objects.filter(
-        coach=request.user, student_id=assignment.student_id, status__in=["retry", "failed"]
+        student=student, status__in=["retry", "failed"]
     ).update(
         status="pending", attempts=0, next_attempt_at=timezone.now(), last_error="",
-        spreadsheet_id=destination,
+        spreadsheet_id=destination, coach=request.user,
     )
     return Response({"queued": changed})
 
@@ -1056,90 +1053,38 @@ def coach_tracking_retry(request, code):
 @api_view(["GET"])
 def growth_tracking(request):
     config = m.StudentTrackingConfig.objects.filter(
-        assignment__student=request.user, assignment__active=True,
-        assignment__coach__is_active=True, active=True,
+        student=request.user, active=True, student__is_active=True,
     ).values("parameters").first()
     return Response({"parameters": config["parameters"] if config else []})
 
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "DELETE"])
 @permission_classes([AdminOnly])
-def admin_coach_students(request):
+def admin_report_sheet(request):
     if request.method == "GET":
-        rows = m.CoachStudentAssignment.objects.filter(active=True).select_related("coach", "student")
-        return Response({"assignments": [{
-            "id": row.id, "coach": row.coach_id, "coach_name": row.coach.name,
-            "student": row.student_id, "student_name": row.student.name,
-        } for row in rows[:3000]]})
-    values = validated(s.CoachStudentAssignmentInput, request)
-    coach = get_object_or_404(m.User, pk=values["coach"], is_active=True, is_coach=True)
-    student = get_object_or_404(m.User, pk=values["student"], is_active=True, is_coach=False)
-    if student.is_admin:
-        raise ValidationError("حساب مدیر را نمی‌توان به‌عنوان عضو تحت پیگیری انتخاب کرد.")
-    with transaction.atomic():
-        assignment = m.CoachStudentAssignment.objects.filter(student=student).first()
-        created = assignment is None
-        if assignment is None:
-            assignment = m.CoachStudentAssignment.objects.create(
-                coach=coach, student=student, assigned_by=request.user, active=True
-            )
-        else:
-            if assignment.coach_id != coach.pk:
-                m.StudentTrackingConfig.objects.filter(assignment=assignment).delete()
-            assignment.coach = coach
-            assignment.assigned_by = request.user
-            assignment.active = True
-            assignment.save(update_fields=["coach", "assigned_by", "active", "updated"])
-    audit(request.user, "coach_student_assigned", f"{coach.pk}:{student.pk}")
-    return Response({"id": assignment.id}, status=201 if created else 200)
-
-
-@api_view(["DELETE"])
-@permission_classes([AdminOnly])
-def admin_coach_student_detail(request, aid):
-    assignment = get_object_or_404(m.CoachStudentAssignment, pk=aid)
-    assignment.active = False
-    assignment.save(update_fields=["active", "updated"])
-    m.StudentTrackingConfig.objects.filter(assignment=assignment).update(active=False)
-    audit(request.user, "coach_student_unassigned", f"{assignment.coach_id}:{assignment.student_id}")
-    return Response({"ok": True})
-
-
-@api_view(["GET", "POST"])
-@permission_classes([AdminOnly])
-def admin_coach_sheets(request):
-    if request.method == "GET":
-        rows = m.CoachSheetDestination.objects.select_related("coach").order_by("coach__name")
-        return Response({"sheets": [{
-            "coach": row.coach_id, "coach_name": row.coach.name,
-            "spreadsheet_id": row.spreadsheet_id,
-        } for row in rows[:1000]]})
-    values = validated(s.CoachSheetInput, request)
-    coach = get_object_or_404(m.User, pk=values["coach"], is_active=True, is_coach=True)
-    if m.CoachSheetDestination.objects.exclude(coach=coach).filter(
-        spreadsheet_id=values["spreadsheet_id"]
-    ).exists():
-        raise ValidationError("هر مربی باید صفحه‌گستردهٔ خصوصی و جداگانه داشته باشد.")
+        destination = m.ReportSheetDestination.objects.first()
+        return Response({"sheet": {
+            "spreadsheet_id": destination.spreadsheet_id if destination else "",
+        }})
+    if request.method == "DELETE":
+        m.ReportSheetDestination.objects.all().delete()
+        audit(request.user, "report_sheet_removed", "shared")
+        return Response({"ok": True})
+    values = validated(s.ReportSheetInput, request)
     try:
         with transaction.atomic():
-            destination, created = m.CoachSheetDestination.objects.update_or_create(
-                coach=coach,
+            destination, created = m.ReportSheetDestination.objects.update_or_create(
+                pk="shared",
                 defaults={"spreadsheet_id": values["spreadsheet_id"], "updated_by": request.user},
             )
     except IntegrityError:
-        raise ValidationError("این صفحه‌گسترده قبلاً به مربی دیگری اختصاص یافته است.") from None
+        raise ValidationError("این صفحه‌گسترده قبلاً به‌عنوان گزارش مشترک ثبت شده است.") from None
     m.GrowthSheetSync.objects.filter(
-        coach=coach, status__in=["pending", "retry", "failed"]
-    ).update(spreadsheet_id=destination.spreadsheet_id, status="pending",
-             attempts=0, next_attempt_at=timezone.now(), last_error="")
-    audit(request.user, "coach_sheet_configured", coach.pk)
-    return Response({"coach": coach.pk}, status=201 if created else 200)
-
-
-@api_view(["DELETE"])
-@permission_classes([AdminOnly])
-def admin_coach_sheet_detail(request, code):
-    destination = get_object_or_404(m.CoachSheetDestination, coach_id=code)
-    destination.delete()
-    audit(request.user, "coach_sheet_removed", code)
-    return Response({"ok": True})
+        status__in=["pending", "retry", "failed"]
+    ).update(
+        spreadsheet_id=destination.spreadsheet_id, status="pending", attempts=0,
+        next_attempt_at=timezone.now(), last_error="",
+    )
+    audit(request.user, "report_sheet_configured", destination.spreadsheet_id)
+    return Response({"spreadsheet_id": destination.spreadsheet_id},
+                    status=201 if created else 200)
