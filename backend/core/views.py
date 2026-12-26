@@ -3,7 +3,7 @@ import json
 import re
 import hmac
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
@@ -63,14 +63,64 @@ def audit(user, action, target=""):
     log.info("audit action=%s actor=%s", action, user.pk)
 
 
+def _attendance_fallback(user, session_value, default=None):
+    """Return the last known-good attendance from session or Preference."""
+    if isinstance(session_value, dict) and session_value.get("status") == "ok":
+        return session_value
+    pref = m.Preference.objects.filter(actor=user, name="attendance").values_list("value", flat=True).first()
+    if isinstance(pref, dict) and pref.get("status") == "ok":
+        return pref
+    return default if default is not None else {"status": "unavailable"}
+
+
+def resolve_attendance(user, session_value):
+    """Return the user's attendance, refreshed at most once per day.
+
+    Falls back to the last known-good value (session or Preference) when the
+    acceptance sheet is temporarily unavailable, so users don't see a stale
+    error all day long. A short cooldown prevents hammering the sheet while it's
+    down.
+    """
+    if not user.is_authenticated or user.is_coach:
+        return None
+    today = timezone.localdate()
+    checked = (session_value or {}).get("checked")
+    if isinstance(session_value, dict) and session_value.get("status") == "ok" and checked:
+        try:
+            checked_date = datetime.fromisoformat(checked).astimezone(timezone.get_current_timezone()).date()
+            if checked_date == today:
+                return session_value
+        except (TypeError, ValueError):
+            pass
+    fail_key = f"attendance_fail:{user.pk}"
+    if cache.get(fail_key):
+        return _attendance_fallback(user, session_value)
+    fresh = attendance.lookup(user.code)
+    if fresh.get("status") == "ok":
+        m.Preference.objects.update_or_create(
+            actor=user, name="attendance", defaults={"value": fresh}
+        )
+        return fresh
+    # Sheet unavailable: cache the failure briefly and fall back to the last good value.
+    try:
+        cache.set(fail_key, True, 600)
+    except (RedisError, OSError):
+        pass
+    return _attendance_fallback(user, session_value, fresh)
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def session(request):
     user = request.user
     active = user.is_authenticated and user.is_active and not user.suspended
+    attendance_value = None
+    if active:
+        attendance_value = resolve_attendance(user, request.session.get("attendance"))
+        request.session["attendance"] = attendance_value
     return Response({
         "user": s.UserOutput(user).data if active else None,
-        "attendance": request.session.get("attendance") if active else None,
+        "attendance": attendance_value,
         "reports": ([{"responsibility": role, "group": group,
                       "label": reports.RESPONSIBILITIES.get(role, role)}
                      for role, group in reports.roles_for(user)] if active else []),
@@ -90,11 +140,7 @@ def sign_in(request):
         return Response({"detail": "کد گروهی یا رمز عبور درست نیست."}, status=401)
     login(request, user)
     request.session.set_expiry(604800)
-    request.session["attendance"] = attendance.lookup(user.code) if not user.is_coach else None
-    if request.session["attendance"] is not None:
-        m.Preference.objects.update_or_create(
-            actor=user, name="attendance", defaults={"value": request.session["attendance"]}
-        )
+    request.session["attendance"] = resolve_attendance(user, None)
     audit(user, "login")
     return Response({"user": s.UserOutput(user).data, "csrf": get_token(request)})
 
