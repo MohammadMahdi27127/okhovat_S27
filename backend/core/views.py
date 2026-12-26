@@ -599,7 +599,7 @@ def build_state(user):
     growth_rows = growth_rows.filter(day__gte=timezone.localdate() - timedelta(days=366))
     prefs = {p.name: p.value for p in m.Preference.objects.filter(actor=user)}
     people = m.User.objects.filter(is_active=True)
-    directory = s.UserOutput(people[:2000], many=True).data if user.is_coach or user.is_admin else []
+    directory = s.UserOutput(people[:2000], many=True).data if user.is_coach or user.is_admin or user.is_workgroup_manager else []
     if user.is_admin:
         bale_ids = dict(people.values_list("code", "bale_id"))
         directory = [dict(person, bale_id=bale_ids[person["code"]]) for person in directory]
@@ -632,7 +632,7 @@ def build_state(user):
 def state(request):
     revision = m.Revision.objects.filter(pk=1).values_list("rev", flat=True).first() or "0"
     user = request.user
-    key = f"state:{user.pk}:{int(user.is_coach)}:{int(user.is_admin)}:{revision}"
+    key = f"state:{user.pk}:{int(user.is_coach)}:{int(user.is_admin)}:{int(user.is_workgroup_manager)}:{revision}"
     try:
         result = cache.get(key)
     except (RedisError, OSError):
