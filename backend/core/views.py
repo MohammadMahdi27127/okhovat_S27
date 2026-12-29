@@ -739,16 +739,33 @@ def oversight(request):
 @permission_classes([CoachOnly])
 def coach_compare(request):
     # Side-by-side metric comparison for a coach-selected subset of members.
-    since = timezone.localdate() - timedelta(days=6)
+    today = timezone.localdate()
+    default_since = today - timedelta(days=6)
+    since_raw = request.query_params.get("since")
+    until_raw = request.query_params.get("until")
+    try:
+        since = timezone.datetime.strptime(since_raw, "%Y-%m-%d").date() if since_raw else default_since
+    except ValueError:
+        raise ValidationError("تاریخ شروع معتبر نیست.")
+    try:
+        until = timezone.datetime.strptime(until_raw, "%Y-%m-%d").date() if until_raw else today
+    except ValueError:
+        raise ValidationError("تاریخ پایان معتبر نیست.")
+    if since > until:
+        raise ValidationError("تاریخ شروع نباید پس از پایان باشد.")
+    if until > today:
+        raise ValidationError("تاریخ پایان نباید در آینده باشد.")
+    if (until - since).days > 366:
+        raise ValidationError("بازهٔ زمانی حداکثر یک سال می‌تواند باشد.")
     codes = request.query_params.getlist("codes")[:50]
     people = m.User.objects.filter(code__in=codes, is_active=True, is_coach=False)
     growth_totals = {
         item["actor_id"]: item for item in
-        m.Growth.objects.filter(day__gte=since, actor__in=people).values("actor_id")
+        m.Growth.objects.filter(day__range=(since, until), actor__in=people).values("actor_id")
         .annotate(sport=Sum("sport"), study=Sum("study"), reading=Sum("reading"))
     }
     activity_counts = dict(
-        visible_posts().filter(actor__in=people, created__date__gte=since)
+        visible_posts().filter(actor__in=people, created__date__range=(since, until))
         .values("actor_id").annotate(n=Count("id")).values_list("actor_id", "n")
     )
     attendance_values = dict(m.Preference.objects.filter(actor__in=people, name="attendance").values_list("actor_id", "value"))
@@ -761,7 +778,7 @@ def coach_compare(request):
                      "group": user.team, "sport": aggregate.get("sport", 0),
                      "study": aggregate.get("study", 0), "reading": aggregate.get("reading", 0),
                      "attendance": percent, "activity": activity_counts.get(user.pk, 0)})
-    return Response(rows)
+    return Response({"rows": rows, "since": since.isoformat(), "until": until.isoformat()})
 
 
 

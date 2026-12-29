@@ -165,6 +165,17 @@ function ComparePeople() {
   const [rows, setRows] = useState<RankingRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [since, setSince] = useState(() => {
+    const d = new Date(); d.setDate(d.getDate() - 6);
+    return d.toISOString().slice(0, 10);
+  });
+  const [until, setUntil] = useState(today());
+
+  function applyPreset(days: number) {
+    const d = new Date(); d.setDate(d.getDate() - (days - 1));
+    setSince(d.toISOString().slice(0, 10));
+    setUntil(today());
+  }
 
   useEffect(() => {
     if (!codes.length) { setRows([]); return; }
@@ -172,12 +183,14 @@ function ComparePeople() {
     setLoading(true); setError('');
     const params = new URLSearchParams();
     codes.forEach(c => params.append('codes', c));
-    api<RankingRow[]>('coach/compare/?' + params.toString())
-      .then(result => { if (active) setRows(result); })
+    if (since) params.set('since', since);
+    if (until) params.set('until', until);
+    api<{ rows: RankingRow[]; since: string; until: string }>('coach/compare/?' + params.toString())
+      .then(result => { if (active) setRows(result.rows); })
       .catch(reason => { if (active) setError((reason as Error).message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [codes]);
+  }, [codes, since, until]);
 
   const filtered = directory.filter(p => (p.name + p.code).includes(search) && !codes.includes(p.code));
   function add(code: string) { setCodes(current => [...current, code]); setSearch(''); }
@@ -195,7 +208,20 @@ function ComparePeople() {
   };
 
   return <>
-    <p className="muted tracking-intro">افراد مورد نظر را انتخاب کنید تا شاخص‌های رشد آن‌ها در هفت روز اخیر کنار هم مقایسه شوند.</p>
+    <p className="muted tracking-intro">افراد مورد نظر را انتخاب کنید تا شاخص‌های رشد آن‌ها در بازهٔ زمانی مشخص‌شده کنار هم مقایسه شوند.</p>
+    <Reveal className="card">
+      <div className="sectionhead"><h2>بازهٔ زمانی</h2></div>
+      <div className="compare-dates">
+        <label className="field">از<input type="date" value={since} max={until} onChange={e => setSince(e.target.value)} /></label>
+        <label className="field">تا<input type="date" value={until} min={since} max={today()} onChange={e => setUntil(e.target.value)} /></label>
+        <div className="compare-presets">
+          <button type="button" className="btn soft" onClick={() => applyPreset(7)}>۷ روز</button>
+          <button type="button" className="btn soft" onClick={() => applyPreset(30)}>۳۰ روز</button>
+          <button type="button" className="btn soft" onClick={() => applyPreset(90)}>۳ ماه</button>
+          <button type="button" className="btn soft" onClick={() => applyPreset(180)}>۶ ماه</button>
+        </div>
+      </div>
+    </Reveal>
     <Reveal className="card">
       <div className="sectionhead"><h2>انتخاب افراد</h2><span className="badge">{fa(codes.length)} نفر</span></div>
       <div className="compare-picker">
@@ -231,7 +257,9 @@ function ComparePeople() {
         </div>
       </Reveal>
       <Reveal className="card">
-        <h2>جدول مقایسه</h2>
+        <div className="sectionhead"><h2>جدول مقایسه</h2>
+          <span className="muted" style={{ fontSize: 12 }}>{dateLabel(since + 'T12:00:00')} تا {dateLabel(until + 'T12:00:00')}</span>
+        </div>
         {error && <p className="login-error" role="alert">{error}</p>}
         {loading ? <Loading /> : fields.length ? <div className="compare-table-wrap"><table className="compare-table">
           <thead><tr><th>شاخص</th>{selected.map(r => <th key={r.code}>{r.name}</th>)}</tr></thead>

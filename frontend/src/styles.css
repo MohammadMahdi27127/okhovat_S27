@@ -84,6 +84,10 @@ dialog { max-height:85dvh; overflow:auto; }
  .tracking-options { grid-template-columns:1fr; }
 }
 .compare-picker { display:flex; flex-direction:column; gap:10px; }
+.compare-dates { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.compare-dates .field { flex:1 1 140px; min-width:120px; }
+.compare-presets { display:flex; flex-wrap:wrap; gap:8px; flex:1 1 100%; }
+.compare-presets .btn.soft { font-size:12px; padding:8px 14px; }
 .compare-suggestions { display:grid; gap:6px; margin-top:4px; }
 .compare-suggestion { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border:1px solid var(--line); border-radius:14px; background:var(--surface); cursor:pointer; text-align:right; transition:border-color .15s,background .15s; }
 .compare-suggestion:hover { border-color:var(--green-dark); background:#eef6f1; }
