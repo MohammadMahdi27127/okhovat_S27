@@ -133,7 +133,7 @@ describe('shared growth tracking', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ذخیرهٔ تنظیمات' }));
     await waitFor(() => expect(api).toHaveBeenCalledWith(
       'coach/tracking/students/27127/', 'PUT',
-      { parameters: ['study', 'skill'], active: true },
+      { parameters: ['study', 'skill'], indicators: [], active: true },
     ));
   });
 
@@ -154,7 +154,7 @@ describe('shared growth tracking', () => {
     fireEvent.click(within(dialog).getByLabelText('پیگیری این عضو فعال باشد'));
     fireEvent.click(screen.getByRole('button', { name: 'ذخیرهٔ تنظیمات' }));
     await waitFor(() => expect(api).toHaveBeenCalledWith(
-      'coach/tracking/students/27127/', 'PUT', { parameters: ['study'], active: false },
+      'coach/tracking/students/27127/', 'PUT', { parameters: ['study'], indicators: [], active: false },
     ));
   });
 

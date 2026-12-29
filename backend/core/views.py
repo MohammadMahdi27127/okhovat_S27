@@ -247,18 +247,19 @@ def owned_file(user, path, purpose):
 def growth(request):
     data = validated(s.GrowthInput, request)
     owned_file(request.user, data["proof"], "proof")
-    payload = json_data(data)
     post_id = m.growth_post_id(request.user.code, data["day"])
     with transaction.atomic():
         # Serialize saves for this actor so concurrent retries cannot disagree on publication.
         m.User.objects.select_for_update().get(pk=request.user.pk)
+        config = m.StudentTrackingConfig.objects.filter(
+            student=request.user, active=True, student__is_active=True
+        ).first()
+        payload = json_data(data)
+        payload["indicators"] = _indicator_answers(config, data["indicators"])
         m.Growth.objects.update_or_create(
             actor=request.user, day=data["day"],
             defaults={"sport": data["sport"], "study": data["study"], "reading": data["reading"], "payload": payload},
         )
-        config = m.StudentTrackingConfig.objects.filter(
-            student=request.user, active=True, student__is_active=True
-        ).first()
         if config:
             sheet_id = m.ReportSheetDestination.objects.values_list(
                 "spreadsheet_id", flat=True
@@ -1065,6 +1066,44 @@ def _sheet_url():
     return f"https://docs.google.com/spreadsheets/d/{spreadsheet}/edit" if spreadsheet else None
 
 
+def _tracking_indicators(config):
+    """Sanitized custom indicator definitions for one student's tracking config."""
+    if not config:
+        return []
+    return [dict(item) for item in config.indicators if isinstance(item, dict)]
+
+
+def _normalize_indicator_value(indicator, raw):
+    kind = indicator.get("type")
+    if kind == "checkbox":
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() in {"1", "true", "on", "yes", "بله", "آری"}
+    if kind == "number":
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+    return "" if raw is None else str(raw)[:4000]
+
+
+def _indicator_answers(config, answers):
+    """Turn the member-submitted answer map into self-contained report rows."""
+    data = answers if isinstance(answers, dict) else {}
+    rows = []
+    for indicator in _tracking_indicators(config):
+        key = indicator.get("id")
+        if not key:
+            continue
+        rows.append({
+            "id": key,
+            "label": str(indicator.get("label", "")),
+            "type": str(indicator.get("type", "text")),
+            "value": _normalize_indicator_value(indicator, data.get(key)),
+        })
+    return rows
+
+
 @api_view(["GET"])
 @permission_classes([CoachOnly])
 def coach_tracking_students(request):
@@ -1117,6 +1156,7 @@ def coach_tracking_config(request, code):
         return Response({
             "student": {"code": student.code, "name": student.name},
             "parameters": config.parameters if config else [],
+            "indicators": _tracking_indicators(config),
             "active": bool(config and config.active),
             "choices": _tracking_choices(),
         })
@@ -1125,12 +1165,17 @@ def coach_tracking_config(request, code):
         student=student,
         defaults={
             "parameters": values["parameters"],
+            "indicators": values["indicators"],
             "active": values["active"],
             "updated_by": request.user,
         },
     )
     audit(request.user, "tracking_config_saved", student.code)
-    return Response({"parameters": config.parameters, "active": config.active})
+    return Response({
+        "parameters": config.parameters,
+        "indicators": _tracking_indicators(config),
+        "active": config.active,
+    })
 
 
 @api_view(["POST"])
@@ -1153,8 +1198,11 @@ def coach_tracking_retry(request, code):
 def growth_tracking(request):
     config = m.StudentTrackingConfig.objects.filter(
         student=request.user, active=True, student__is_active=True,
-    ).values("parameters").first()
-    return Response({"parameters": config["parameters"] if config else []})
+    ).first()
+    return Response({
+        "parameters": config.parameters if config else [],
+        "indicators": _tracking_indicators(config),
+    })
 
 
 @api_view(["GET", "POST", "DELETE"])

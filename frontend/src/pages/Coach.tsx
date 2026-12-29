@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../api';
+import { api, dateLabel, fa, today, upload, Post, Growth, Form, User, Indicator, IndicatorAnswer } from '../api';
 import { useApp } from '../context';
 import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title, JalaliDatePicker } from '../components';
 
@@ -26,6 +26,34 @@ type TrackingStudent = {
 type TrackingStudents = {
   students: TrackingStudent[]; parameters: TrackingParameter[]; google_sheet_url: string | null;
 };
+type TrackingConfig = {
+  parameters: string[]; indicators: Indicator[]; active: boolean;
+};
+
+const INDICATOR_TYPES: { value: string; label: string }[] = [
+  { value: 'checkbox', label: 'چک‌باکس (بله/خیر)' },
+  { value: 'text', label: 'ورودی متن' },
+  { value: 'number', label: 'ورودی عدد' },
+  { value: 'radio', label: 'رادیو باتن (چندگزینه‌ای)' },
+  { value: 'textarea', label: 'متن بلند' },
+];
+
+function makeIndicator(): Indicator {
+  return {
+    id: 'ci_' + Math.random().toString(36).slice(2, 10),
+    label: '', type: 'checkbox', options: [], unit: '', required: false,
+  };
+}
+
+function splitOptions(text: string): string[] {
+  return text.split(/[،,\n]/).map(item => item.trim()).filter(Boolean).slice(0, 20);
+}
+
+function indicatorAnswer(row: IndicatorAnswer): string {
+  if (row.type === 'checkbox') return row.value ? 'بله' : 'خیر';
+  if (row.value === null || row.value === '') return '—';
+  return String(row.value);
+}
 
 function SpecialTracking() {
   const [search, setSearch] = useState('');
@@ -33,6 +61,7 @@ function SpecialTracking() {
   const [selected, setSelected] = useState<TrackingStudent[]>([]);
   const [editing, setEditing] = useState<TrackingStudent | null>(null);
   const [parameters, setParameters] = useState<string[]>([]);
+  const [indicators, setIndicators] = useState<Indicator[]>([]);
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -62,19 +91,40 @@ function SpecialTracking() {
   async function openEditor(student: TrackingStudent) {
     setError(''); setNotice('');
     try {
-      const config = await api<{ parameters: string[]; active: boolean }>(
+      const config = await api<TrackingConfig>(
         'coach/tracking/students/' + student.code + '/'
       );
       setParameters(Array.isArray(config.parameters) ? config.parameters : []);
+      setIndicators(Array.isArray(config.indicators) ? config.indicators : []);
       setActive(Boolean(config.active)); setEditing(student);
     } catch (reason) { setError((reason as Error).message); }
   }
+  function updateIndicator(id: string, patch: Partial<Indicator>) {
+    setIndicators(current => current.map(item => item.id === id ? { ...item, ...patch } : item));
+  }
+  function cleanIndicators(): Indicator[] | null {
+    for (const item of indicators) {
+      if (!item.label.trim()) { setError('عنوان همهٔ شاخص‌های سفارشی را وارد کنید.'); return null; }
+      if (item.type === 'radio' && !item.options.length) {
+        setError('برای رادیو باتن حداقل یک گزینه لازم است.'); return null;
+      }
+    }
+    return indicators.map(item => ({
+      ...item, label: item.label.trim(),
+      options: item.type === 'radio' ? item.options : [],
+      unit: item.type === 'number' ? item.unit.trim() : '',
+    }));
+  }
   async function saveConfig() {
     if (!editing || busy) return;
-    setBusy(true); setError(''); setNotice('');
+    setError(''); setNotice('');
+    const cleaned = cleanIndicators();
+    if (!cleaned) return;
+    setBusy(true);
     try {
-      const saved = await api<{ parameters: string[]; active: boolean }>(
-        'coach/tracking/students/' + editing.code + '/', 'PUT', { parameters, active }
+      const saved = await api<TrackingConfig>(
+        'coach/tracking/students/' + editing.code + '/', 'PUT',
+        { parameters, indicators: cleaned, active },
       );
       updateStudent({ ...editing, parameters: saved.parameters, tracking_active: saved.active });
       setEditing(null); setNotice('تنظیم پیگیری ذخیره شد. فرم رشد عضو از این پس همین شاخص‌ها را مشخص می‌کند.');
@@ -139,7 +189,7 @@ function SpecialTracking() {
       </article>)}</div> : <p className="muted">برای تنظیم فردی، عضو یا اعضا را از فهرست بالا انتخاب کنید.</p>}
     </Reveal>
     {editing && <Modal title={'تنظیم پیگیری · ' + editing.name} close={() => setEditing(null)}>
-      <p className="muted">این انتخاب فقط برای همین عضو ذخیره می‌شود. شاخص‌ها از فیلدهای موجود فرم رشد استفاده می‌کنند.</p>
+      <p className="muted">این انتخاب فقط برای همین عضو ذخیره می‌شود. می‌توانید از شاخص‌های آمادهٔ فرم رشد انتخاب کنید یا شاخص سفارشی بسازید.</p>
       <div className="tracking-options">{(result?.parameters || []).map(option =>
         <label className="check" key={option.value}>
           <input type="checkbox" checked={parameters.includes(option.value)}
@@ -147,10 +197,42 @@ function SpecialTracking() {
               ? [...current, option.value] : current.filter(item => item !== option.value))} />
           <span>{option.label}</span>
         </label>)}</div>
+      <div className="indicator-builder">
+        <div className="sectionhead">
+          <h3>شاخص‌های سفارشی</h3>
+          <button type="button" className="btn soft" onClick={() => setIndicators(current => [...current, makeIndicator()])}>افزودن شاخص</button>
+        </div>
+        {indicators.length ? indicators.map(item => <article className="indicator-row" key={item.id}>
+          <label className="field"><span>عنوان شاخص</span>
+            <input aria-label="عنوان شاخص سفارشی" value={item.label} maxLength={80}
+              onChange={event => updateIndicator(item.id, { label: event.target.value })}
+              placeholder="مثلاً: نمرهٔ آزمون هفته" /></label>
+          <label className="field"><span>نوع فیلد</span>
+            <select aria-label="نوع فیلد شاخص" value={item.type}
+              onChange={event => updateIndicator(item.id, {
+                type: event.target.value,
+                options: event.target.value === 'radio' ? item.options : [],
+              })}>
+              {INDICATOR_TYPES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+          {item.type === 'radio' && <label className="field"><span>گزینه‌ها (با «،» جدا کنید)</span>
+            <input aria-label="گزینه‌های شاخص" value={item.options.join('، ')} maxLength={300}
+              onChange={event => updateIndicator(item.id, { options: splitOptions(event.target.value) })}
+              placeholder="عالی، خوب، متوسط، ضعیف" /></label>}
+          {item.type === 'number' && <label className="field"><span>یکا (اختیاری)</span>
+            <input aria-label="یکای شاخص" value={item.unit} maxLength={20}
+              onChange={event => updateIndicator(item.id, { unit: event.target.value })} placeholder="مثلاً: صفحه" /></label>}
+          <div className="indicator-row-actions">
+            <label className="check"><input type="checkbox" checked={item.required}
+              onChange={event => updateIndicator(item.id, { required: event.target.checked })} /><span>پاسخ اجباری</span></label>
+            <button type="button" className="link" aria-label={'حذف شاخص ' + (item.label || item.id)}
+              onClick={() => setIndicators(current => current.filter(row => row.id !== item.id))}>حذف</button>
+          </div>
+        </article>) : <p className="muted">هنوز شاخص سفارشی نساخته‌اید.</p>}
+      </div>
       <label className="check tracking-active"><input type="checkbox" checked={active}
         onChange={event => setActive(event.target.checked)} /><span>پیگیری این عضو فعال باشد</span></label>
       {error && <p className="login-error" role="alert">{error}</p>}
-      <button className="btn full" disabled={busy || (active && !parameters.length)}
+      <button className="btn full" disabled={busy || (active && !parameters.length && !indicators.length)}
         onClick={saveConfig}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تنظیمات'}</button>
     </Modal>}
   </>;
@@ -339,7 +421,7 @@ export function CoachPage() {
         <label className="field">انتخاب عضو<select value={person} onChange={e => setPerson(e.target.value)}><option value="">انتخاب کنید</option>{directory.filter(p => (p.name + p.code).includes(search)).map(p => <option value={p.code} key={p.code}>{p.name}</option>)}</select></label>
         <h2>رشد فردی در هفت روز اخیر</h2>
         {reports.length ? reports.map(g => <article className="coach-record" key={g.day}><b>{dateLabel(g.day + 'T12:00:00')}</b><p>{fa(g.sport)} ساعت ورزش · {fa(g.study || 0)} ساعت درس · {fa(g.reading)} صفحه مطالعه</p>
-          {g.skillTitle && <h3>{g.skillTitle}</h3>}{[g.learned, g.practice, g.responsibility, g.leisure].filter(Boolean).map((text, i) => <p key={i}>{text}</p>)}{g.proof && <a className="link" href={g.proof}>دریافت مستندات</a>}</article>) : <p>{person ? 'گزارشی در این بازه ثبت نشده است.' : 'یک عضو انتخاب کنید.'}</p>}
+          {g.skillTitle && <h3>{g.skillTitle}</h3>}{[g.learned, g.practice, g.responsibility, g.leisure].filter(Boolean).map((text, i) => <p key={i}>{text}</p>)}{!!g.indicators?.length && <dl className="coach-indicators">{g.indicators.map(row => <div key={row.id}><dt>{row.label}</dt><dd>{indicatorAnswer(row)}</dd></div>)}</dl>}{g.proof && <a className="link" href={g.proof}>دریافت مستندات</a>}</article>) : <p>{person ? 'گزارشی در این بازه ثبت نشده است.' : 'یک عضو انتخاب کنید.'}</p>}
       </Reveal>
       <Reveal className="card"><h2>جلسات کارگروه و برنامه‌های حلقه</h2><label className="field">نوع<select value={programKind} onChange={e => { setProgramKind(e.target.value); setProgramTarget(''); setProgram(''); }}><option>کارگروه</option><option>حلقه</option></select></label>
         <label className="field">انتخاب گروه<select value={programTarget} onChange={e => { setProgramTarget(e.target.value); setProgram(''); }}><option value="">انتخاب کنید</option>{(programKind === 'حلقه' ? rings : teams).map(n => <option key={n}>{n}</option>)}</select></label>

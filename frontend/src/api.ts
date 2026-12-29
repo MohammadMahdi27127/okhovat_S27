@@ -4,10 +4,13 @@ export type User = {
   is_workgroup_manager: boolean; is_concerned_member: boolean;
 };
 export type Attendance = { status: string; percent?: number | null; ring?: string; checked?: string; peers?: { name: string; percent: number | null }[] };
+export type IndicatorAnswer = { id: string; label: string; type: string; value: string | number | boolean | null };
+export type Indicator = { id: string; label: string; type: string; options: string[]; unit: string; required: boolean };
 export type Growth = {
   day: string; dateJalali: string; sport: number; study?: number; reading: number; publish?: boolean;
   skillTitle?: string; learned?: string; practice?: string; responsibility?: string;
   leisure?: string; proof?: string; proofName?: string; userId?: string; userName?: string; ring?: string; group?: string;
+  indicators?: IndicatorAnswer[];
 };
 export type Post = {
   id: string; authorId: string; name: string; title: string; text: string; type: string;

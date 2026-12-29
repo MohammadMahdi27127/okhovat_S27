@@ -415,7 +415,7 @@ class TrackingFlows(TestCase):
             f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit",
         )
         self.signin(self.student)
-        self.assertEqual(self.client.get("/api/growth/tracking/").json(), {"parameters": []})
+        self.assertEqual(self.client.get("/api/growth/tracking/").json(), {"parameters": [], "indicators": []})
 
     def test_manual_retry_only_affects_failed_jobs_of_that_member(self):
         job = GrowthSheetSync.objects.create(

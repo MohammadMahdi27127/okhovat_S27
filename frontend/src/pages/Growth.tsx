@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../api';
+import { api, dateLabel, fa, today, upload, Post, Growth, Form, User, Indicator } from '../api';
 import { useApp } from '../context';
 import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title } from '../components';
 
@@ -10,6 +10,8 @@ export function GrowthPage() {
   const [plan, setPlan] = useState(false);
   const [leisureOpen, setLeisureOpen] = useState(false);
   const [trackedParameters, setTrackedParameters] = useState<string[]>([]);
+  const [trackedIndicators, setTrackedIndicators] = useState<Indicator[]>([]);
+  const [indicatorAnswers, setIndicatorAnswers] = useState<Record<string, string | boolean>>({});
   const day = today();
   const current = data?.growth.find(g => g.day === day && g.userId === user?.code);
   const [leisure, setLeisure] = useState(current?.leisure || '');
@@ -18,22 +20,40 @@ export function GrowthPage() {
   const choices = [['خواب', 'sleep'], ['ورزش', 'leisureSport'], ['بازی', 'game'], ['شبکه‌های اجتماعی', 'social']];
   useEffect(() => {
     let active = true;
-    api<{ parameters: string[] }>('growth/tracking/')
-      .then(result => { if (active) setTrackedParameters(Array.isArray(result.parameters) ? result.parameters : []); })
-      .catch(() => { if (active) setTrackedParameters([]); });
+    api<{ parameters: string[]; indicators: Indicator[] }>('growth/tracking/')
+      .then(result => {
+        if (!active) return;
+        setTrackedParameters(Array.isArray(result.parameters) ? result.parameters : []);
+        setTrackedIndicators(Array.isArray(result.indicators) ? result.indicators : []);
+      })
+      .catch(() => { if (active) { setTrackedParameters([]); setTrackedIndicators([]); } });
     return () => { active = false; };
   }, [user?.code]);
+  useEffect(() => {
+    const saved: Record<string, string | boolean> = {};
+    (current?.indicators || []).forEach(row => {
+      saved[row.id] = row.type === 'checkbox' ? Boolean(row.value) : String(row.value ?? '');
+    });
+    setIndicatorAnswers(saved);
+  }, [current?.day]);
   const tracked = (parameter: string) => trackedParameters.includes(parameter);
+  const setAnswer = (id: string, value: string | boolean) =>
+    setIndicatorAnswers(current => ({ ...current, [id]: value }));
   return <>
     <Title title="رشد فردی" subtitle="ثبت ورزش، مطالعه، مهارت و فعالیت‌های روزانه" extra={<button className="iconbtn" aria-label="برنامه و کتاب من" onClick={() => setPlan(true)}><Icon name="plans" /></button>} />
     <div className="growth-date-row"><span className="growth-date">{dateLabel(day + 'T12:00:00')}</span>{current && <span className="badge">گزارش امروز ثبت شده</span>}</div>
     <Reveal className="growth-main"><SubmitForm className="card daily-growth-form" label={current ? 'به‌روزرسانی گزارش امروز' : 'ثبت رشد امروز'} onSubmit={async f => {
       const proof = await upload(f.get('proof') as File, 'proof');
+      const indicators: Record<string, string | boolean> = {};
+      trackedIndicators.forEach(item => {
+        indicators[item.id] = indicatorAnswers[item.id] ?? (item.type === 'checkbox' ? false : '');
+      });
       const record = {
         day, dateJalali: dateLabel(day + 'T12:00:00'), sport: Number(f.get('sport')), study: Number(f.get('study')), reading: Number(f.get('reading')),
         skillTitle: f.get('skillTitle'), learned: f.get('learned'), practice: f.get('practice'), responsibility: f.get('responsibility'),
         leisure, publish: f.get('publish') === 'on', proof: proof?.url || current?.proof || '',
         proofName: (f.get('proof') as File)?.name || current?.proofName || '',
+        indicators,
       };
       await api('growth/', 'PUT', record); await refresh(); toast('گزارش رشد ذخیره شد');
     }}>
@@ -49,6 +69,29 @@ export function GrowthPage() {
       <div className={tracked('responsibility') ? 'coach-requested' : ''}><Field name="responsibility" label={tracked('responsibility') ? 'مسئولیت‌پذیری · درخواست مربی' : 'مسئولیت گروهی'} type="textarea" value={current?.responsibility} /></div>
       <div className={'field ' + (tracked('leisure') ? 'coach-requested' : '')}><span>اوقات فراغت {tracked('leisure') && <small>درخواست مربی</small>}</span><button type="button" className="leisure-trigger" aria-expanded={leisureOpen} onClick={() => setLeisureOpen(!leisureOpen)}>{leisure || 'از حال خوب امروزت بگو'}</button>
         {leisureOpen && <div className="leisure-options">{choices.map(([label, icon]) => <button type="button" key={label} aria-pressed={leisure === label} onClick={() => { setLeisure(label); setLeisureOpen(false); }}><Icon name={icon} /><span>{label}</span></button>)}</div>}</div>
+      {!!trackedIndicators.length && <div className="growth-indicators">
+        <h3>شاخص‌های اختصاصی مربی</h3>
+        {trackedIndicators.map(item => item.type === 'radio'
+          ? <div className="field growth-indicator" key={item.id}>
+            <span>{item.label}{item.required && <small> · اجباری</small>}</span>
+            <div className="indicator-radios">{item.options.map(option => <label className="check" key={option}>
+              <input type="radio" name={'ind_' + item.id} value={option}
+                checked={indicatorAnswers[item.id] === option} required={item.required}
+                onChange={() => setAnswer(item.id, option)} /><span>{option}</span></label>)}</div></div>
+          : item.type === 'checkbox'
+          ? <label className="check growth-indicator" key={item.id}>
+            <input type="checkbox" checked={Boolean(indicatorAnswers[item.id])}
+              onChange={event => setAnswer(item.id, event.target.checked)} /><span>{item.label}</span></label>
+          : <label className="field growth-indicator" key={item.id}>
+            <span>{item.label}{item.required && <small> · اجباری</small>}</span>
+            {item.type === 'textarea'
+              ? <textarea value={String(indicatorAnswers[item.id] ?? '')} required={item.required} maxLength={4000}
+                onChange={event => setAnswer(item.id, event.target.value)} />
+              : <input type={item.type === 'number' ? 'number' : 'text'} value={String(indicatorAnswers[item.id] ?? '')}
+                required={item.required} onChange={event => setAnswer(item.id, event.target.value)} />}
+            {item.type === 'number' && item.unit && <small>{item.unit}</small>}
+          </label>)}
+      </div>}
       <label className="growth-publish-option"><input type="checkbox" name="publish" defaultChecked={current?.publish === true} /><span><strong>گزارشم در پست‌ها منتشر شود</strong><small>خلاصهٔ ورزش، درس، مطالعه و عنوان مهارت برای اعضا نمایش داده می‌شود.</small></span></label>
     </SubmitForm></Reveal>
     <div className="sectionhead"><h2>فرم‌های کارگروه‌ها</h2>{user?.is_workgroup_manager && <button className="btn soft" onClick={() => setBuilder(true)}>ایجاد فرم</button>}</div>

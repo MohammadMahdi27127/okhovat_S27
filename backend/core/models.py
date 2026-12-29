@@ -539,6 +539,7 @@ class StudentTrackingConfig(models.Model):
         User, on_delete=models.CASCADE, related_name="tracking_config", verbose_name="عضو"
     )
     parameters = models.JSONField("شاخص‌های پیگیری", default=list)
+    indicators = models.JSONField("شاخص‌های سفارشی", default=list)
     active = models.BooleanField("پیگیری فعال", default=True)
     updated_by = models.ForeignKey(
         User, null=True, on_delete=models.SET_NULL, related_name="+", verbose_name="آخرین ویرایشگر"

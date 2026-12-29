@@ -71,10 +71,23 @@ class GrowthInput(StrictSerializer):
     leisure = serializers.ChoiceField(choices=["", "خواب", "ورزش", "بازی", "شبکه‌های اجتماعی"], default="")
     proof = serializers.CharField(max_length=100, allow_blank=True, default="")
     proofName = serializers.CharField(max_length=255, allow_blank=True, default="")
+    indicators = serializers.DictField(required=False, default=dict)
 
     def validate_day(self, value):
         if value > timezone.localdate() or value < timezone.localdate() - timedelta(days=366):
             raise serializers.ValidationError("تاریخ باید در یک سال گذشته باشد.")
+        return value
+
+    def validate_indicators(self, value):
+        if len(value) > 30:
+            raise serializers.ValidationError("تعداد شاخص‌های پاسخ‌داده‌شده بیش از حد مجاز است.")
+        for key, item in value.items():
+            if not isinstance(key, str) or len(key) > 64:
+                raise serializers.ValidationError("شناسهٔ شاخص نامعتبر است.")
+            if isinstance(item, (dict, list)):
+                raise serializers.ValidationError("مقدار شاخص نامعتبر است.")
+            if isinstance(item, str) and len(item) > 4000:
+                raise serializers.ValidationError("مقدار شاخص بیش از حد طولانی است.")
         return value
 
 
@@ -167,6 +180,33 @@ class ReportManagerInput(StrictSerializer):
 
 
 TRACKING_PARAMETER_KEYS = [key for key, _ in GROWTH_TRACKING_PARAMETERS]
+INDICATOR_TYPES = ["checkbox", "text", "number", "radio", "textarea"]
+
+
+class CustomIndicatorInput(StrictSerializer):
+    id = serializers.RegexField(r"^ci_[A-Za-z0-9]{4,40}$", max_length=48)
+    label = serializers.CharField(max_length=80)
+    type = serializers.ChoiceField(choices=INDICATOR_TYPES)
+    options = serializers.ListField(
+        child=serializers.CharField(max_length=60), max_length=20,
+        required=False, default=list, allow_empty=True,
+    )
+    unit = serializers.CharField(max_length=20, allow_blank=True, required=False, default="")
+    required = serializers.BooleanField(required=False, default=False)
+
+    def validate_options(self, values):
+        cleaned = [value for value in values if value]
+        if len(set(cleaned)) != len(cleaned):
+            raise serializers.ValidationError("گزینهٔ تکراری مجاز نیست.")
+        return cleaned
+
+    def validate(self, data):
+        if data["type"] == "radio":
+            if not data["options"]:
+                raise serializers.ValidationError({"options": ["حداقل یک گزینه برای رادیو باتن لازم است."]})
+        else:
+            data["options"] = []
+        return data
 
 
 class TrackingConfigInput(StrictSerializer):
@@ -174,6 +214,7 @@ class TrackingConfigInput(StrictSerializer):
         child=serializers.ChoiceField(choices=TRACKING_PARAMETER_KEYS),
         max_length=len(TRACKING_PARAMETER_KEYS),
     )
+    indicators = CustomIndicatorInput(many=True, required=False, default=list, max_length=30)
     active = serializers.BooleanField(default=True)
 
     def validate_parameters(self, values):
@@ -181,9 +222,15 @@ class TrackingConfigInput(StrictSerializer):
             raise serializers.ValidationError("شاخص تکراری مجاز نیست.")
         return values
 
+    def validate_indicators(self, values):
+        ids = [item["id"] for item in values]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("شناسهٔ شاخص سفارشی تکراری مجاز نیست.")
+        return values
+
     def validate(self, data):
-        if data["active"] and not data["parameters"]:
-            raise serializers.ValidationError({"parameters": ["حداقل یک شاخص انتخاب کنید."]})
+        if data["active"] and not data["parameters"] and not data["indicators"]:
+            raise serializers.ValidationError({"parameters": ["حداقل یک شاخص انتخاب یا تعریف کنید."]})
         return data
 
 
