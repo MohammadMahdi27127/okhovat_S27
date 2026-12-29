@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, ReactNode, FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Home, Newspaper, Plus, Bell, Moon, Sun, LogOut, Heart, MessageCircle, Bookmark, Send, Star, Users, Trash2, X, Check, Upload, Play, ArrowRight, Search, Camera, BookOpen, Dumbbell, Sprout, CircleHelp, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { useApp } from './context';
-import { api, upload } from './api';
+import { api, upload, gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, jalaliToday, fa } from './api';
 
 const glyphs = { home: Home, posts: Newspaper, new: Plus, bell: Bell, moon: Moon, sun: Sun, logout: LogOut,
   heart: Heart, comment: MessageCircle, bookmark: Bookmark, send: Send, star: Star, users: Users,
@@ -686,6 +686,105 @@ export function WorkgroupCardsGrid({
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Jalali (Solar Hijri) date picker with a popup calendar grid.
+ *  `value` and `onChange` use ISO Gregorian strings (YYYY-MM-DD) for API compatibility. */
+export function JalaliDatePicker({ value, onChange, min, max, label }: {
+  value: string; onChange: (iso: string) => void; min?: string; max?: string; label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const [jy, jm] = (() => {
+    const d = new Date(value + 'T12:00:00');
+    return gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  })();
+  const [viewY, setViewY] = useState(jy);
+  const [viewM, setViewM] = useState(jm);
+
+  useEffect(() => {
+    function onDoc(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  function clampIso(iso: string): string | null {
+    if (min && iso < min) return min;
+    if (max && iso > max) return max;
+    return iso;
+  }
+  function pickDay(day: number) {
+    const iso = jalaliToGregorian(viewY, viewM, day)
+      .map((n, i) => i === 0 ? String(n) : String(n).padStart(2, '0')).join('-');
+    const clamped = clampIso(iso);
+    if (clamped) onChange(clamped);
+    setOpen(false);
+  }
+  function prevMonth() {
+    if (viewM === 1) { setViewM(12); setViewY(y => y - 1); }
+    else setViewM(m => m - 1);
+  }
+  function nextMonth() {
+    if (viewM === 12) { setViewM(1); setViewY(y => y + 1); }
+    else setViewM(m => m + 1);
+  }
+  const len = jalaliMonthLength(viewY, viewM);
+  // Weekday of the first day: Saturday = 0 (Jalali week starts Saturday)
+  const firstWeekday = (() => {
+    const [gy, gm] = jalaliToGregorian(viewY, viewM, 1);
+    const d = new Date(gy, gm - 1, 1);
+    const jsDay = d.getDay(); // 0=Sun..6=Sat
+    return (jsDay + 1) % 7; // convert so Sat=0
+  })();
+  const cells: (number | null)[] = [
+    ...Array(firstWeekday).fill(null),
+    ...Array.from({ length: len }, (_, i) => i + 1),
+  ];
+  const [todayY, todayM, todayD] = jalaliToday();
+  const selectedJ = gregorianToJalali(
+    new Date(value + 'T12:00:00').getFullYear(),
+    new Date(value + 'T12:00:00').getMonth() + 1,
+    new Date(value + 'T12:00:00').getDate(),
+  );
+  const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+  return (
+    <div className="jalali-picker" ref={ref}>
+      {label && <span className="field-label">{label}</span>}
+      <button type="button" className="jalali-input" onClick={() => setOpen(o => !o)}>
+        {fa(selectedJ[0])}/{fa(Number(String(selectedJ[1]).padStart(2, '0')))}/{fa(Number(String(selectedJ[2]).padStart(2, '0')))}
+        <span className="jalali-month-label">{JALALI_MONTHS[selectedJ[1] - 1]}</span>
+      </button>
+      {open && (
+        <div className="jalali-calendar">
+          <div className="jalali-cal-head">
+            <button type="button" onClick={prevMonth} aria-label="ماه قبل">‹</button>
+            <span>{JALALI_MONTHS[viewM - 1]} {fa(viewY)}</span>
+            <button type="button" onClick={nextMonth} aria-label="ماه بعد">›</button>
+          </div>
+          <div className="jalali-cal-weekdays">{weekdays.map(w => <span key={w}>{w}</span>)}</div>
+          <div className="jalali-cal-grid">
+            {cells.map((day, i) => {
+              if (day === null) return <span key={i} className="jalali-empty" />;
+              const iso = jalaliToGregorian(viewY, viewM, day)
+                .map((n, idx) => idx === 0 ? String(n) : String(n).padStart(2, '0')).join('-');
+              const disabled = Boolean((min && iso < min) || (max && iso > max));
+              const isToday = viewY === todayY && viewM === todayM && day === todayD;
+              const isSelected = viewY === selectedJ[0] && viewM === selectedJ[1] && day === selectedJ[2];
+              return (
+                <button key={i} type="button" disabled={disabled}
+                  className={'jalali-day' + (isToday ? ' today' : '') + (isSelected ? ' selected' : '') + (disabled ? ' disabled' : '')}
+                  onClick={() => pickDay(day)}>
+                  {fa(day)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../api';
 import { useApp } from '../context';
-import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title } from '../components';
+import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title, JalaliDatePicker } from '../components';
 
 type RankingRow = {
   code: string; name: string; ring: string; group: string; value: number | null;
@@ -212,8 +212,8 @@ function ComparePeople() {
     <Reveal className="card">
       <div className="sectionhead"><h2>بازهٔ زمانی</h2></div>
       <div className="compare-dates">
-        <label className="field">از<input type="date" value={since} max={until} onChange={e => setSince(e.target.value)} /></label>
-        <label className="field">تا<input type="date" value={until} min={since} max={today()} onChange={e => setUntil(e.target.value)} /></label>
+        <JalaliDatePicker label="از" value={since} onChange={setSince} max={until} />
+        <JalaliDatePicker label="تا" value={until} onChange={setUntil} min={since} max={today()} />
         <div className="compare-presets">
           <button type="button" className="btn soft" onClick={() => applyPreset(7)}>۷ روز</button>
           <button type="button" className="btn soft" onClick={() => applyPreset(30)}>۳۰ روز</button>

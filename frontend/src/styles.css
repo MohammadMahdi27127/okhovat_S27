@@ -88,6 +88,24 @@ dialog { max-height:85dvh; overflow:auto; }
 .compare-dates .field { flex:1 1 140px; min-width:120px; }
 .compare-presets { display:flex; flex-wrap:wrap; gap:8px; flex:1 1 100%; }
 .compare-presets .btn.soft { font-size:12px; padding:8px 14px; }
+.jalali-picker { position:relative; display:flex; flex-direction:column; gap:6px; flex:1 1 160px; min-width:140px; }
+.jalali-picker .field-label { font-size:13px; color:var(--muted); }
+.jalali-input { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:11px 14px; border:1px solid var(--line); border-radius:12px; background:var(--surface); cursor:pointer; font-size:14px; color:var(--ink); width:100%; font-family:inherit; }
+.jalali-input:hover { border-color:var(--green-dark); }
+.jalali-month-label { font-size:11px; color:var(--muted-readable); }
+.jalali-calendar { position:absolute; top:100%; inset-inline-start:0; margin-top:8px; z-index:50; background:var(--surface); border:1px solid var(--line); border-radius:16px; box-shadow:0 12px 40px #0d2e291a; padding:14px; width:280px; }
+.jalali-cal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.jalali-cal-head button { background:none; border:none; font-size:20px; color:var(--green-dark); cursor:pointer; padding:2px 8px; border-radius:8px; }
+.jalali-cal-head button:hover { background:#eef6f1; }
+.jalali-cal-head span { font-weight:700; font-size:14px; }
+.jalali-cal-weekdays, .jalali-cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; text-align:center; }
+.jalali-cal-weekdays span { font-size:11px; color:var(--muted); padding:4px 0; }
+.jalali-day, .jalali-empty { aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-size:13px; border-radius:10px; border:none; background:transparent; cursor:pointer; color:var(--ink); font-family:inherit; }
+.jalali-day:hover:not(.disabled) { background:#eef6f1; }
+.jalali-day.today { outline:1px solid var(--green-dark); }
+.jalali-day.selected { background:var(--green-dark); color:white; }
+.jalali-day.selected:hover { background:var(--green-dark); }
+.jalali-day.disabled { color:#d0d0d0; cursor:not-allowed; }
 .compare-suggestions { display:grid; gap:6px; margin-top:4px; }
 .compare-suggestion { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border:1px solid var(--line); border-radius:14px; background:var(--surface); cursor:pointer; text-align:right; transition:border-color .15s,background .15s; }
 .compare-suggestion:hover { border-color:var(--green-dark); background:#eef6f1; }
