@@ -32,6 +32,7 @@ urlpatterns = [
     path("coach/tracking/students/", v.coach_tracking_students),
     path("coach/tracking/students/<str:code>/", v.coach_tracking_config),
     path("coach/tracking/students/<str:code>/retry/", v.coach_tracking_retry),
+    path("coach/compare/", v.coach_compare),
     path("growth/tracking/", v.growth_tracking),
     path("admin/report-sheet/", v.admin_report_sheet),
     # New landing cards & member titles

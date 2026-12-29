@@ -83,6 +83,24 @@ dialog { max-height:85dvh; overflow:auto; }
  .tracking-actions { display:grid; grid-template-columns:1fr; }
  .tracking-options { grid-template-columns:1fr; }
 }
+.compare-picker { display:flex; flex-direction:column; gap:10px; }
+.compare-suggestions { display:grid; gap:6px; margin-top:4px; }
+.compare-suggestion { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border:1px solid var(--line); border-radius:14px; background:var(--surface); cursor:pointer; text-align:right; transition:border-color .15s,background .15s; }
+.compare-suggestion:hover { border-color:var(--green-dark); background:#eef6f1; }
+.compare-suggestion small { color:var(--muted-readable); }
+.compare-chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.compare-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 14px; background:var(--green-dark); color:white; border-radius:30px; font-size:13px; }
+.compare-chip button { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:#ffffff33; color:white; font-size:14px; line-height:1; cursor:pointer; }
+.compare-chip button:hover { background:#ffffff55; }
+.compare-table-wrap { overflow-x:auto; }
+.compare-table { width:100%; border-collapse:separate; border-spacing:0; }
+.compare-table th,.compare-table td { padding:14px 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.compare-table thead th { position:sticky; top:0; background:var(--surface); font-weight:700; }
+.compare-table tbody th { background:#f7faf8; font-weight:600; }
+.compare-table td b { font-size:17px; color:var(--green-dark); }
+.compare-table td small { margin-inline-start:4px; color:var(--muted-readable); font-size:11px; }
+.compare-table td.compare-best { background:#e8f5ee; }
+.compare-table td.compare-best b { color:#1a7a57; }
 table { width:100%; border-collapse:collapse; }
 th,td { padding:12px; text-align:right; border-bottom:1px solid var(--line); }
 .react-chat { display:flex; flex-direction:column; height:calc(100dvh - 130px); background:var(--cream); }

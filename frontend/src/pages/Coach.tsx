@@ -5,7 +5,19 @@ import { api, dateLabel, fa, today, upload, Post, Growth, Form, User } from '../
 import { useApp } from '../context';
 import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title } from '../components';
 
-type RankingRow = { code: string; name: string; ring: string; group: string; value: number | null };
+type RankingRow = {
+  code: string; name: string; ring: string; group: string; value: number | null;
+  sport: number | null; study: number | null; reading: number | null;
+  attendance: number | null; activity: number | null;
+};
+type CompareField = 'sport' | 'study' | 'reading' | 'attendance' | 'activity';
+const COMPARE_FIELDS: { value: CompareField; label: string; unit: string }[] = [
+  { value: 'sport', label: 'ورزش', unit: 'ساعت' },
+  { value: 'study', label: 'درس', unit: 'ساعت' },
+  { value: 'reading', label: 'مطالعه', unit: 'صفحه' },
+  { value: 'attendance', label: 'حضور', unit: '٪' },
+  { value: 'activity', label: 'فعالیت در سایت', unit: 'پست' },
+];
 type TrackingParameter = { value: string; label: string };
 type TrackingStudent = {
   code: string; name: string; ring: string; team: string; parameters: string[];
@@ -144,6 +156,104 @@ function SpecialTracking() {
   </>;
 }
 
+function ComparePeople() {
+  const { data } = useApp();
+  const directory = data?.directory || [];
+  const [search, setSearch] = useState('');
+  const [codes, setCodes] = useState<string[]>([]);
+  const [fields, setFields] = useState<CompareField[]>(['sport', 'study', 'reading']);
+  const [rows, setRows] = useState<RankingRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!codes.length) { setRows([]); return; }
+    let active = true;
+    setLoading(true); setError('');
+    const params = new URLSearchParams();
+    codes.forEach(c => params.append('codes', c));
+    api<RankingRow[]>('coach/compare/?' + params.toString())
+      .then(result => { if (active) setRows(result); })
+      .catch(reason => { if (active) setError((reason as Error).message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [codes]);
+
+  const filtered = directory.filter(p => (p.name + p.code).includes(search) && !codes.includes(p.code));
+  function add(code: string) { setCodes(current => [...current, code]); setSearch(''); }
+  function remove(code: string) { setCodes(current => current.filter(c => c !== code)); }
+  function toggleField(field: CompareField) {
+    setFields(current => current.includes(field)
+      ? current.filter(f => f !== field) : [...current, field]);
+  }
+
+  const rowMap = new Map(rows.map(r => [r.code, r]));
+  const selected = codes.map(code => rowMap.get(code) || { code, name: code, ring: '', group: '', value: null, sport: null, study: null, reading: null, attendance: null, activity: null });
+  const best = (field: CompareField) => {
+    const values = selected.map(r => r[field]).filter((v): v is number => v !== null);
+    return values.length ? Math.max(...values) : null;
+  };
+
+  return <>
+    <p className="muted tracking-intro">افراد مورد نظر را انتخاب کنید تا شاخص‌های رشد آن‌ها در هفت روز اخیر کنار هم مقایسه شوند.</p>
+    <Reveal className="card">
+      <div className="sectionhead"><h2>انتخاب افراد</h2><span className="badge">{fa(codes.length)} نفر</span></div>
+      <div className="compare-picker">
+        <label className="field">جست‌وجوی عضو
+          <input aria-label="جست‌وجوی عضو برای مقایسه" value={search}
+            onChange={e => setSearch(e.target.value)} placeholder="نام یا کد گروهی" />
+        </label>
+        {search && filtered.length ? <div className="compare-suggestions">
+          {filtered.slice(0, 8).map(p => <button key={p.code} className="compare-suggestion" onClick={() => add(p.code)}>
+            <strong>{p.name}</strong><small>{p.code}{p.ring ? ' · ' + p.ring : ''}</small>
+          </button>)}
+        </div> : search ? <p className="muted">عضوی با این مشخصات پیدا نشد.</p> : null}
+      </div>
+      {codes.length ? <div className="compare-chips">
+        {codes.map(code => {
+          const person = directory.find(p => p.code === code);
+          return <span className="compare-chip" key={code}>
+            <span>{person?.name || code}</span>
+            <button aria-label={'حذف ' + (person?.name || code)} onClick={() => remove(code)}>×</button>
+          </span>;
+        })}
+      </div> : <p className="muted">حداقل دو نفر را برای مقایسه انتخاب کنید.</p>}
+    </Reveal>
+
+    {codes.length >= 2 && <>
+      <Reveal className="card">
+        <h2>شاخص‌های مقایسه</h2>
+        <div className="tracking-options">
+          {COMPARE_FIELDS.map(f => <label className="check" key={f.value}>
+            <input type="checkbox" checked={fields.includes(f.value)} onChange={() => toggleField(f.value)} />
+            <span>{f.label}</span>
+          </label>)}
+        </div>
+      </Reveal>
+      <Reveal className="card">
+        <h2>جدول مقایسه</h2>
+        {error && <p className="login-error" role="alert">{error}</p>}
+        {loading ? <Loading /> : fields.length ? <div className="compare-table-wrap"><table className="compare-table">
+          <thead><tr><th>شاخص</th>{selected.map(r => <th key={r.code}>{r.name}</th>)}</tr></thead>
+          <tbody>{fields.map(field => {
+            const fieldInfo = COMPARE_FIELDS.find(f => f.value === field)!;
+            const top = best(field);
+            return <tr key={field}><th>{fieldInfo.label}</th>
+              {selected.map(r => {
+                const v = r[field];
+                const isBest = v !== null && top !== null && v === top && top > 0;
+                return <td key={r.code} className={isBest ? 'compare-best' : ''}>
+                  {v === null ? <span className="muted">—</span> : <><b>{fa(Number(v.toFixed(1)))}</b><small>{fieldInfo.unit}</small></>}
+                </td>;
+              })}
+            </tr>;
+          })}</tbody>
+        </table></div> : <p className="muted">حداقل یک شاخص را انتخاب کنید.</p>}
+      </Reveal>
+    </>}
+  </>;
+}
+
 export function CoachPage() {
   const { data, refresh, toast } = useApp();
   const [tab, setTab] = useState('personal');
@@ -184,7 +294,7 @@ export function CoachPage() {
       if (row.value !== null) { item.total += row.value; item.count++; }
       grouped.set(name, item);
     });
-    ranking = [...grouped].map(([name, value]) => ({ code: name, name, ring: '', group: '', value: value.count ? metric === 'attendance' ? value.total / value.count : value.total : null }));
+    ranking = [...grouped].map(([name, value]) => ({ code: name, name, ring: '', group: '', value: value.count ? metric === 'attendance' ? value.total / value.count : value.total : null, sport: null, study: null, reading: null, attendance: null, activity: null }));
   }
   ranking = [...ranking].sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
   if (scope === 'top') ranking = ranking.slice(0, 10);
@@ -194,9 +304,9 @@ export function CoachPage() {
   const audienceOptions = audience === 'person' ? directory.map(p => [p.code, p.name]) : (audience === 'ring' ? rings : teams).map(n => [n, n]);
   return <>
     <Title title="پنل نظارتی" subtitle="مرور مسیر رشد اعضا و گروه‌ها" />
-    <div className="tabs"><button className={'tab ' + (tab === 'personal' ? 'active' : '')} onClick={() => setTab('personal')}>نظارت فردی</button><button className={'tab ' + (tab === 'collective' ? 'active' : '')} onClick={() => setTab('collective')}>نظارت جمعی</button><button className={'tab ' + (tab === 'special' ? 'active' : '')} onClick={() => setTab('special')}>پیگیری افراد خاص</button></div>
+    <div className="tabs"><button className={'tab ' + (tab === 'personal' ? 'active' : '')} onClick={() => setTab('personal')}>نظارت فردی</button><button className={'tab ' + (tab === 'collective' ? 'active' : '')} onClick={() => setTab('collective')}>نظارت جمعی</button><button className={'tab ' + (tab === 'compare' ? 'active' : '')} onClick={() => setTab('compare')}>مقایسه افراد</button><button className={'tab ' + (tab === 'special' ? 'active' : '')} onClick={() => setTab('special')}>پیگیری افراد خاص</button></div>
     {error && <p className="login-error" role="alert">{error}</p>}
-    {tab === 'special' ? <SpecialTracking /> : tab === 'personal' ? <>
+    {tab === 'special' ? <SpecialTracking /> : tab === 'compare' ? <ComparePeople /> : tab === 'personal' ? <>
       <Reveal className="card"><label className="field">جست‌وجوی عضو<input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام یا کد گروهی" /></label>
         <label className="field">انتخاب عضو<select value={person} onChange={e => setPerson(e.target.value)}><option value="">انتخاب کنید</option>{directory.filter(p => (p.name + p.code).includes(search)).map(p => <option value={p.code} key={p.code}>{p.name}</option>)}</select></label>
         <h2>رشد فردی در هفت روز اخیر</h2>

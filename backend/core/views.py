@@ -709,7 +709,8 @@ def oversight(request):
         raise ValidationError("شاخص معتبر نیست.")
     growth_totals = {
         item["actor_id"]: item for item in
-        m.Growth.objects.filter(day__gte=since, actor__in=people).values("actor_id").annotate(sport=Sum("sport"), reading=Sum("reading"))
+        m.Growth.objects.filter(day__gte=since, actor__in=people).values("actor_id")
+        .annotate(sport=Sum("sport"), study=Sum("study"), reading=Sum("reading"))
     }
     activity_counts = dict(
         visible_posts().filter(actor__in=people, created__date__gte=since).values("actor_id").annotate(n=Count("id")).values_list("actor_id", "n")
@@ -720,9 +721,11 @@ def oversight(request):
         aggregate = growth_totals.get(user.pk, {})
         snapshot = attendance_values.get(user.pk, {})
         percent = snapshot.get("percent") if snapshot.get("status") == "ok" else None
-        value = {"sport": aggregate.get("sport", 0), "reading": aggregate.get("reading", 0),
-                 "attendance": percent, "activity": activity_counts.get(user.pk, 0)}[metric]
-        rows.append({"code": user.code, "name": user.name, "ring": user.ring, "group": user.team, "value": value})
+        metrics = {"sport": aggregate.get("sport", 0), "study": aggregate.get("study", 0),
+                   "reading": aggregate.get("reading", 0), "attendance": percent,
+                   "activity": activity_counts.get(user.pk, 0)}
+        rows.append({"code": user.code, "name": user.name, "ring": user.ring,
+                     "group": user.team, "value": metrics[metric], **metrics})
     programs = post_queryset(request.user).filter(payload__type__in=["حلقه", "کارگروه"])
     reports = []
     if code := request.query_params.get("person"):
@@ -730,6 +733,35 @@ def oversight(request):
                    for g in m.Growth.objects.filter(actor_id=code, day__gte=since)[:7]]
     return Response({"rows": rows, "reports": reports,
                      "programs": [post_output(p, request.user) for p in programs[:200]]})
+
+
+@api_view(["GET"])
+@permission_classes([CoachOnly])
+def coach_compare(request):
+    # Side-by-side metric comparison for a coach-selected subset of members.
+    since = timezone.localdate() - timedelta(days=6)
+    codes = request.query_params.getlist("codes")[:50]
+    people = m.User.objects.filter(code__in=codes, is_active=True, is_coach=False)
+    growth_totals = {
+        item["actor_id"]: item for item in
+        m.Growth.objects.filter(day__gte=since, actor__in=people).values("actor_id")
+        .annotate(sport=Sum("sport"), study=Sum("study"), reading=Sum("reading"))
+    }
+    activity_counts = dict(
+        visible_posts().filter(actor__in=people, created__date__gte=since)
+        .values("actor_id").annotate(n=Count("id")).values_list("actor_id", "n")
+    )
+    attendance_values = dict(m.Preference.objects.filter(actor__in=people, name="attendance").values_list("actor_id", "value"))
+    rows = []
+    for user in people:
+        aggregate = growth_totals.get(user.pk, {})
+        snapshot = attendance_values.get(user.pk, {})
+        percent = snapshot.get("percent") if snapshot.get("status") == "ok" else None
+        rows.append({"code": user.code, "name": user.name, "ring": user.ring,
+                     "group": user.team, "sport": aggregate.get("sport", 0),
+                     "study": aggregate.get("study", 0), "reading": aggregate.get("reading", 0),
+                     "attendance": percent, "activity": activity_counts.get(user.pk, 0)})
+    return Response(rows)
 
 
 
