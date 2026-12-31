@@ -19,7 +19,7 @@ export function HomePage() {
     <Reveal><section className="hero"><div className="hero-copy"><small>یک جمع صمیمی، برای یک مسیر بزرگ</small><h2 aria-label={greeting}>{greeting.slice(0, length)}</h2>
       <Link to="/chat/" className="btn gold"><Icon name="comment" /> گفت‌وگو با همراه اخوت</Link></div><div className="hero-art"><img src="/assets/logo-ui.webp" alt="اخوت" /></div></section></Reveal>
     <div className="columns home-columns"><section>
-      <div className="sectionhead"><h2>برنامه‌های هفته</h2></div><Reveal className="card"><Link to="/posts/?type=حلقه">دیدن برنامه‌های حلقه‌ها و جلسات کارگروه‌ها</Link></Reveal>
+      <div className="sectionhead"><h2>برنامه‌های هفته</h2></div>
       <LandingCards />
     </section><aside className="rail"><Reveal className="card"><h3>گزارش روزانه</h3><p>امروزت چطور گذشت؟</p><Link className="btn soft full" to="/growth/">ثبت رشد فردی</Link></Reveal></aside></div>
   </>;

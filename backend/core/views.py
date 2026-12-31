@@ -858,10 +858,18 @@ def form_answers(request, fid):
 def weekly(request):
     start, end = periods("week", timezone.localdate())[0]
     people = m.User.objects.filter(is_active=True, is_coach=False)
-    counts = dict(m.Growth.objects.filter(day__range=(start, end)).values("actor_id").annotate(n=Count("day")).values_list("actor_id", "n"))
+    week_growth = m.Growth.objects.filter(day__range=(start, end))
+    counts = dict(week_growth.values("actor_id").annotate(n=Count("day")).values_list("actor_id", "n"))
     rows = [{"code": u.code, "name": u.name, "nights": counts.get(u.code, 0)} for u in people]
+    sums = week_growth.aggregate(sport=Sum("sport"), study=Sum("study"), reading=Sum("reading"))
+    totals = [
+        {"label": "کل گزارش‌ها", "value": week_growth.count(), "unit": ""},
+        {"label": "ورزش", "value": sums["sport"] or 0, "unit": "ساعت"},
+        {"label": "درس", "value": sums["study"] or 0, "unit": "ساعت"},
+        {"label": "مطالعه", "value": sums["reading"] or 0, "unit": "صفحه"},
+    ]
     programs = visible_posts().filter(created__date__range=(start, end))
-    return Response({"members": rows,
+    return Response({"members": rows, "totals": totals,
                      "rings": list(programs.filter(payload__type="حلقه").values("actor__ring").annotate(count=Count("id"))),
                      "groups": list(programs.filter(payload__type="کارگروه").values("actor__team").annotate(count=Count("id")))})
 

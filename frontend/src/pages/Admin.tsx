@@ -4,7 +4,7 @@ import { api, fa, Post, User } from '../api';
 import { useApp } from '../context';
 import { Field, Icon, Loading, Modal, Reveal, SubmitForm, Title } from '../components';
 
-type Weekly = { members: { code: string; name: string; nights: number }[]; rings: { actor__ring: string; count: number }[]; groups: { actor__team: string; count: number }[] };
+type Weekly = { members: { code: string; name: string; nights: number }[]; totals: { label: string; value: number; unit?: string }[]; rings: { actor__ring: string; count: number }[]; groups: { actor__team: string; count: number }[] };
 type Assignment = { id: string; responsibility: string; label: string; group: string; user: string; name: string };
 type ManagerData = { managers: Assignment[]; responsibilities: { value: string; label: string }[] };
 
@@ -143,6 +143,7 @@ export function AdminPage() {
     {error && <p className="login-error" role="alert">{error}</p>}
     {!report ? <Loading /> : <>
       <Reveal className="card"><h2>ثبت رشد این هفته</h2><div className="report-scroll"><table><thead><tr><th>نام</th><th>کد گروهی</th><th>تعداد شب</th></tr></thead><tbody>{report.members.map(m => <tr key={m.code}><td>{m.name}</td><td>{m.code}</td><td>{fa(m.nights)}</td></tr>)}</tbody></table></div></Reveal>
+      {!!report.totals?.length && <Reveal className="card"><h2>جمع شاخص‌های این هفته</h2><div className="report-cards">{report.totals.map(item => <div className="card report-card" key={item.label}><span>{item.label}</span><strong>{fa(item.value)}{item.unit ? ' ' + item.unit : ''}</strong></div>)}</div></Reveal>}
       <Reveal className="card"><h2>اعضای بدون گزارش</h2>{report.members.filter(m => !m.nights).map(m => <p key={m.code}>{m.name}</p>)}</Reveal>
       <Reveal className="card"><h2>جلسات کارگروه‌ها</h2>{report.groups.map(g => <p key={g.actor__team}>{g.actor__team} · {fa(g.count)} جلسه</p>)}</Reveal>
       <Reveal className="card"><h2>برنامه‌های حلقه‌ها</h2>{report.rings.map(r => <p key={r.actor__ring}>{r.actor__ring} · {fa(r.count)} برنامه</p>)}</Reveal>
