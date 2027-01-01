@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api, dateLabel, fa, today, upload, Post, Growth, Form, User, Indicator, IndicatorAnswer } from '../api';
 import { useApp } from '../context';
-import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title, JalaliDatePicker } from '../components';
+import { Avatar, AvatarUpload, Field, FilePicker, Icon, Loading, Modal, PlanDialog, Reveal, SubmitForm, Title, JalaliDatePicker, Tabs } from '../components';
 
 type RankingRow = {
   code: string; name: string; ring: string; group: string; value: number | null;
@@ -53,6 +53,12 @@ function indicatorAnswer(row: IndicatorAnswer): string {
   if (row.type === 'checkbox') return row.value ? 'بله' : 'خیر';
   if (row.value === null || row.value === '') return '—';
   return String(row.value);
+}
+
+/** Tehran-calendar date `days - 1` days before today, as ISO (YYYY-MM-DD). */
+function daysBefore(days: number) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date(Date.now() - (days - 1) * 86_400_000));
 }
 
 function SpecialTracking() {
@@ -247,16 +253,12 @@ function ComparePeople() {
   const [rows, setRows] = useState<RankingRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [since, setSince] = useState(() => {
-    const d = new Date(); d.setDate(d.getDate() - 6);
-    return d.toISOString().slice(0, 10);
-  });
+  const [since, setSince] = useState(() => daysBefore(7));
   const [until, setUntil] = useState(today());
 
   function applyPreset(days: number) {
-    const d = new Date(); d.setDate(d.getDate() - (days - 1));
-    setSince(d.toISOString().slice(0, 10));
     setUntil(today());
+    setSince(daysBefore(days));
   }
 
   useEffect(() => {
@@ -414,7 +416,12 @@ export function CoachPage() {
   const audienceOptions = audience === 'person' ? directory.map(p => [p.code, p.name]) : (audience === 'ring' ? rings : teams).map(n => [n, n]);
   return <>
     <Title title="پنل نظارتی" subtitle="مرور مسیر رشد اعضا و گروه‌ها" />
-    <div className="tabs"><button className={'tab ' + (tab === 'personal' ? 'active' : '')} onClick={() => setTab('personal')}>نظارت فردی</button><button className={'tab ' + (tab === 'collective' ? 'active' : '')} onClick={() => setTab('collective')}>نظارت جمعی</button><button className={'tab ' + (tab === 'compare' ? 'active' : '')} onClick={() => setTab('compare')}>مقایسه افراد</button><button className={'tab ' + (tab === 'special' ? 'active' : '')} onClick={() => setTab('special')}>پیگیری افراد خاص</button></div>
+    <Tabs idPrefix="coach" value={tab} onChange={setTab} items={[
+      { value: 'personal', label: 'نظارت فردی' },
+      { value: 'collective', label: 'نظارت جمعی' },
+      { value: 'compare', label: 'مقایسه افراد' },
+      { value: 'special', label: 'پیگیری افراد خاص' },
+    ]} />
     {error && <p className="login-error" role="alert">{error}</p>}
     {tab === 'special' ? <SpecialTracking /> : tab === 'compare' ? <ComparePeople /> : tab === 'personal' ? <>
       <Reveal className="card"><label className="field">جست‌وجوی عضو<input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام یا کد گروهی" /></label>

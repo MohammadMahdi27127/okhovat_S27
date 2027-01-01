@@ -137,7 +137,9 @@ export function AdminPage() {
     const escape = (value: string | number) => '"' + String(value).replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
     const text = '\uFEFF' + [['کد', 'نام', 'شب‌های ثبت رشد'], ...report.members.map(m => [m.code, m.name, m.nights])].map(row => row.map(escape).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'weekly-growth.csv'; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = url; a.download = 'weekly-growth.csv'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <><Title title="مدیریت سایت" subtitle="گزارش‌های هفته و مدیریت اعضا" /><div className="row"><button className="btn" onClick={() => setRegister(true)}>ثبت عضو جدید</button><button className="btn soft" onClick={exportReport} disabled={!report}>دریافت گزارش رشد</button></div>
     {error && <p className="login-error" role="alert">{error}</p>}

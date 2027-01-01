@@ -145,7 +145,7 @@ export function PostsPage() {
 
   const isPending = (id: string, kind: string) => pending.includes(id + ':' + kind);
   return <section className="community-feed">
-    <header className="feed-head"><h1>پست‌ها</h1><button onClick={() => toast('به‌زودی فعال می‌شود')}><Icon name="play" /> ریلز</button><Link className="btn" to="/posts/new/"><Icon name="new" /> پست جدید</Link></header>
+    <header className="feed-head"><h1>پست‌ها</h1><Link className="feed-reels" to="/reels/"><Icon name="play" /> ریلز</Link><Link className="btn" to="/posts/new/"><Icon name="new" /> پست جدید</Link></header>
     <div className="feed-toolbar">{[['all', 'برای شما'], ['following', 'دنبال‌شده‌ها'], ['trending', 'پست‌های ترند شده']].map(([key, label]) =>
       <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1); }}>{label}</button>)}
       <select aria-label="نوع پست" value={type} onChange={e => { setType(e.target.value); setPage(1); }}>{['همه', 'حلقه', 'کارگروه', 'رشد فردی', 'شخصی'].map(t => <option key={t}>{t}</option>)}</select></div>

@@ -78,8 +78,9 @@ export async function upload(file: File | undefined, purpose: string) {
   form.append('file', file);
   return api<{ url: string; medium: string }>('files/upload/' + purpose + '/', 'POST', form);
 }
-export const fa = (value: number) => new Intl.NumberFormat('fa-IR').format(value);
-export const dateLabel = (value: string) => new Date(value).toLocaleDateString('fa-IR');
+const faFormatter = new Intl.NumberFormat('fa-IR');
+export const fa = (value: number) => faFormatter.format(value);
+export const dateLabel = (value: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T12:00:00' : value).toLocaleDateString('fa-IR');
 export function today() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
@@ -131,9 +132,11 @@ export const JALALI_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد'
 export function jalaliMonthLength(jy: number, jm: number): number {
   if (jm <= 6) return 31;
   if (jm <= 11) return 30;
-  // Esfand: 30 in leap, 29 otherwise
-  const leap = ((jy % 33) % 4) === 1 || ((jy % 33) % 4) === 2;
-  return leap ? 30 : 29;
+  // Esfand has 30 days only in leap years. Asking the Gregorian converter whether
+  // (jy, 12, 30) round-trips keeps this in sync with jalaliToGregorian.
+  const [gy, gm, gd] = jalaliToGregorian(jy, 12, 30);
+  const [ry, rm, rd] = gregorianToJalali(gy, gm, gd);
+  return ry === jy && rm === 12 && rd === 30 ? 30 : 29;
 }
 export function jalaliToday(): [number, number, number] {
   const d = new Date();
@@ -147,6 +150,8 @@ export async function downloadReport(path: string, filename: string) {
   }
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
-  link.href = url; link.download = filename; link.click();
-  URL.revokeObjectURL(url);
+  link.href = url; link.download = filename; link.rel = 'noopener';
+  document.body.appendChild(link); link.click(); link.remove();
+  // Revoking synchronously can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

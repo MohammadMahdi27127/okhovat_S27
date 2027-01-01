@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, fa, upload, LandingCard, MemberTitle } from './api';
 import { useApp } from './context';
-import { Icon, Loading, Modal } from './components';
+import { Icon, Loading, Modal, Tilt } from './components';
 
 // کارت‌های مجاز هر کارگروه (هم‌راستا با landing_api.py)
 export const TEAM_CARDS: Record<string, string[]> = {
@@ -38,9 +38,14 @@ function toLocalInput(iso: string) {
 }
 
 export function ImageViewer({ src, close }: { src: string; close: () => void }) {
-  return <div className="landing-viewer" role="dialog" aria-modal="true" aria-label="نمایش تمام‌صفحه">
-    <button className="landing-viewer-close" onClick={close}><Icon name="arrow" /> بازگشت</button>
-    <img src={src} alt="" onClick={close} />
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [close]);
+  return <div className="landing-viewer" role="dialog" aria-modal="true" aria-label="نمایش تمام‌صفحه" onClick={close}>
+    <button type="button" className="landing-viewer-close" onClick={event => { event.stopPropagation(); close(); }}><Icon name="arrow" /> بازگشت</button>
+    <img src={src} alt="" />
   </div>;
 }
 
@@ -77,12 +82,12 @@ export function LandingCards() {
       {manager && <button className="btn soft" onClick={() => setEditor(true)}>مدیریت کارت کارگروه</button>}
     </div>
     {!cards ? <Loading /> : cards.length ? <div className="cards workgroup-cards">
-      {cards.map(card => <article className="card landing-card" key={card.id}>
+      {cards.map(card => <Tilt className="card landing-card" max={5} key={card.id}>
         <div className="landing-head"><span className="tile-icon"><Icon name="users" /></span>
           <div><h3>{card.team}</h3><small>{CARD_LABEL[card.card_type] || card.title}</small></div></div>
         <strong>{card.title}</strong>
         <CardBody card={card} openImage={setImage} openTitles={kind => setTitles({ kind, team: card.team })} />
-      </article>)}
+      </Tilt>)}
     </div> : <div className="card">هنوز کارتی برای کارگروه‌ها منتشر نشده است.</div>}
     {image && <ImageViewer src={image} close={() => setImage(null)} />}
     {titles && <TitleList kind={titles.kind} team={titles.team} close={() => setTitles(null)} />}

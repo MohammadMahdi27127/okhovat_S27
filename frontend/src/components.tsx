@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, ReactNode, FormEvent } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useRef, useState, ReactNode, FormEvent, PointerEvent as ReactPointerEvent, useCallback } from 'react';
+import { motion, useReducedMotion, useSpring } from 'framer-motion';
 import { Home, Newspaper, Plus, Bell, Moon, Sun, LogOut, Heart, MessageCircle, Bookmark, Send, Star, Users, Trash2, X, Check, Upload, Play, ArrowRight, Search, Camera, BookOpen, Dumbbell, Sprout, CircleHelp, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { useApp } from './context';
 import { api, upload, gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, jalaliToday, fa } from './api';
@@ -16,11 +16,59 @@ export function Icon({ name }: { name: string }) {
   const Glyph = glyphs[name as keyof typeof glyphs] || CircleHelp;
   return <Glyph aria-hidden="true" size={21} />;
 }
+// Years and calendar digits must not get a thousands separator (۱۴۰۵, not ۱٬۴۰۵).
+const faPlain = new Intl.NumberFormat('fa-IR', { useGrouping: false });
+export const spring = { type: 'spring' as const, stiffness: 420, damping: 28, mass: 0.7 };
+export const springSoft = { type: 'spring' as const, stiffness: 210, damping: 20, mass: 0.9 };
+
 export function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
   const reduced = useReducedMotion();
-  return <motion.div className={className} initial={reduced ? false : { opacity: 0, y: 30 }}
-    whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.05 }}
+  return <motion.div className={className} initial={reduced ? false : { opacity: 0, y: 30, filter: 'blur(6px)' }}
+    whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }} viewport={{ once: true, amount: 0.05 }}
     transition={{ duration: reduced ? 0 : .58, ease: [.22, 1, .36, 1] }}>{children}</motion.div>;
+}
+
+/** Wraps a card in a pointer-tracking 3D tilt with a glass glare highlight. */
+export function Tilt({ children, className = '', max = 7 }: { children: ReactNode; className?: string; max?: number }) {
+  const reduced = useReducedMotion();
+  const wrap = useRef<HTMLDivElement>(null);
+  const rx = useSpring(0, { stiffness: 180, damping: 18, mass: 0.6 });
+  const ry = useSpring(0, { stiffness: 180, damping: 18, mass: 0.6 });
+  const move = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (reduced || event.pointerType === 'touch') return;
+    const el = wrap.current; if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const px = (event.clientX - rect.left) / rect.width - 0.5;
+    const py = (event.clientY - rect.top) / rect.height - 0.5;
+    ry.set(px * max * 2);
+    rx.set(-py * max * 2);
+    el.style.setProperty('--mx', `${(px + 0.5) * 100}%`);
+    el.style.setProperty('--my', `${(py + 0.5) * 100}%`);
+  }, [max, reduced, rx, ry]);
+  const leave = useCallback(() => { rx.set(0); ry.set(0); }, [rx, ry]);
+  return <div ref={wrap} className="tilt-wrap" onPointerMove={move} onPointerLeave={leave}
+    onPointerCancel={leave} style={{ '--tilt-max': `${max}deg` } as React.CSSProperties}>
+    <motion.div className={'tilt-inner ' + className} style={reduced ? undefined : { rotateX: rx, rotateY: ry }}>
+      {children}
+    </motion.div>
+  </div>;
+}
+
+/** Glass segmented control whose active pill morphs between options. */
+export function Tabs<T extends string>({ items, value, onChange, idPrefix, className = '' }: {
+  items: { value: T; label: string; icon?: ReactNode }[];
+  value: T; onChange: (value: T) => void; idPrefix: string; className?: string;
+}) {
+  return <div className={'tabs ' + className}>
+    {items.map(item => {
+      const active = item.value === value;
+      return <button key={item.value} type="button" aria-pressed={active}
+        className={'tab' + (active ? ' active' : '')} onClick={() => onChange(item.value)}>
+        {active && <motion.span layoutId={'tab-pill-' + idPrefix} className="tab-pill" transition={spring} />}
+        <span className="tab-label">{item.icon}{item.label}</span>
+      </button>;
+    })}
+  </div>;
 }
 export function Avatar({ name, src }: { name: string; src?: string }) {
   return <span className="avatar">{src ? <img src={src} alt={name} /> : name.split(' ').slice(0, 2).map(n => n[0]).join('')}</span>;
@@ -33,8 +81,17 @@ export function Loading({ label = 'در حال بارگذاری…' }: { label?:
 }
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} onCancel={close} onClick={e => { if (e.target === ref.current) close(); }} aria-label={title}>
+  useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); }, []);
+  return <dialog ref={ref} onCancel={event => { event.preventDefault(); close(); }} aria-label={title}
+    onClick={event => {
+      const el = ref.current;
+      if (!el || event.target !== el) return;
+      // Only a click on the backdrop (outside the dialog box) dismisses it;
+      // clicks on the dialog's own padding must not close the form.
+      const rect = el.getBoundingClientRect();
+      const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      if (!inside) close();
+    }}>
     <button type="button" className="close" aria-label="بستن" onClick={close}><Icon name="close" /></button>
     <h2>{title}</h2>{children}
   </dialog>;
@@ -44,6 +101,7 @@ export function SubmitForm({ children, onSubmit, label = 'ذخیره', className
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const reduced = useReducedMotion();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -54,15 +112,21 @@ export function SubmitForm({ children, onSubmit, label = 'ذخیره', className
   return <form className={className} onSubmit={submit}>
     {children}
     {error && <p className="login-error" role="alert">{error}</p>}
-    <button disabled={busy} className="btn full" type="submit">{busy ? 'در حال ثبت…' : label}</button>
+    <motion.button disabled={busy} className="btn full" type="submit"
+      whileHover={reduced || busy ? undefined : { y: -2, scale: 1.02 }}
+      whileTap={reduced || busy ? undefined : { scale: 0.96 }} transition={spring}>
+      {busy ? 'در حال ثبت…' : label}
+    </motion.button>
   </form>;
 }
-export function Field({ label, name, value, type = 'text', required = false, maxLength = 2000 }: {
+export function Field({ label, name, value, type = 'text', required = false, maxLength = 2000, autoComplete, inputMode, placeholder }: {
   label: string; name: string; value?: string | number; type?: string; required?: boolean; maxLength?: number;
+  autoComplete?: string; inputMode?: 'text' | 'numeric' | 'decimal' | 'tel' | 'email' | 'search' | 'url' | 'none'; placeholder?: string;
 }) {
   return <label className="field"><span>{label}</span>{type === 'textarea'
-    ? <textarea name={name} defaultValue={value} required={required} maxLength={maxLength} />
-    : <input name={name} type={type} defaultValue={value} required={required} maxLength={maxLength} />}</label>;
+    ? <textarea name={name} defaultValue={value} required={required} maxLength={maxLength} placeholder={placeholder} />
+    : <input name={name} type={type} defaultValue={value} required={required} maxLength={maxLength}
+      autoComplete={autoComplete} inputMode={inputMode} placeholder={placeholder} />}</label>;
 }
 export function FilePicker({ name, accept, label = 'عکس یا فایل را انتخاب کن', existing }: { name: string; accept?: string; label?: string; existing?: string }) {
   const [filename, setFilename] = useState(existing || '');
@@ -77,10 +141,10 @@ export function PlanDialog({ close }: { close: () => void }) {
   const [tab, setTab] = useState('sport');
   const current = data?.preferences.personalStatus;
   return <Modal title="برنامه و مطالعهٔ من" close={close}>
-    <div className="tabs">
-      <button onClick={() => setTab('sport')} className={'tab ' + (tab === 'sport' ? 'active' : '')}><Icon name="sport" /> برنامهٔ ورزشی</button>
-      <button onClick={() => setTab('book')} className={'tab ' + (tab === 'book' ? 'active' : '')}><Icon name="book" /> کتاب در حال مطالعه</button>
-    </div>
+    <Tabs idPrefix="plan" value={tab} onChange={setTab} items={[
+      { value: 'sport', label: 'برنامهٔ ورزشی', icon: <Icon name="sport" /> },
+      { value: 'book', label: 'کتاب در حال مطالعه', icon: <Icon name="book" /> },
+    ]} />
     <SubmitForm onSubmit={async form => {
       await api('profile/status/', 'PUT', {
         sportPlan: form.get('sportPlan'), currentBook: form.get('currentBook'),
@@ -205,14 +269,14 @@ export function RingRanking({
   const getCoachScore = (ringName: string) => {
     const ring = rings.find(r => r.name === ringName);
     if (ring && ring.coach !== undefined) return ring.coach;
-    return ringGrades?.[ringName] || 0;
+    return ringGrades?.[ringName] ?? 0;
   };
 
   const getGapToAbove = (ringInfo: typeof userRingInfo) => {
-    if (!ringInfo || ringInfo.rank === 1) return null;
-    const aboveRing = rankedRings.find(r => r.rank === ringInfo.rank - 1);
-    if (!aboveRing) return null;
-    return aboveRing.total - ringInfo.total;
+    if (!ringInfo) return null;
+    // Ties share a rank, so "rank - 1" may not exist; use the nearest strictly higher score.
+    const above = rankedRings.filter(r => r.total > ringInfo.total).sort((a, b) => a.total - b.total)[0];
+    return above ? above.total - ringInfo.total : null;
   };
 
   return (
@@ -530,7 +594,7 @@ export function WorkgroupCard({
   const isLongContent = card.body && card.body.length > 200;
 
   return (
-    <div className="workgroup-card">
+    <Tilt className="workgroup-card" max={5}>
       {/* Header */}
       <div className="workgroup-card-header">
         <div className="team-icon">{getCardIcon()}</div>
@@ -582,7 +646,7 @@ export function WorkgroupCard({
 
       {/* Expand/Collapse button for long content */}
       {isLongContent && (
-        <button className="expand-btn" onClick={() => setExpanded(!expanded)}>
+        <button type="button" className="expand-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? (
             <>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: 16, height: 16 }}>
@@ -604,7 +668,7 @@ export function WorkgroupCard({
       {/* Manage button - only shown if user has permission */}
       {showManageButton && onManage && (
         <div className="workgroup-manage-btn">
-          <button className="btn" onClick={onManage}>
+          <button type="button" className="btn" onClick={onManage}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: 16, height: 16 }}>
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
@@ -613,7 +677,7 @@ export function WorkgroupCard({
           </button>
         </div>
       )}
-    </div>
+    </Tilt>
   );
 }
 
@@ -708,9 +772,21 @@ export function JalaliDatePicker({ value, onChange, min, max, label }: {
     function onDoc(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, []);
+
+  // Re-open the calendar on the selected month even if the value changed from outside.
+  useEffect(() => {
+    if (!open) return;
+    const d = new Date(value + 'T12:00:00');
+    const [y, m] = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    setViewY(y); setViewM(m);
+  }, [open, value]);
 
   function clampIso(iso: string): string | null {
     if (min && iso < min) return min;
@@ -754,15 +830,16 @@ export function JalaliDatePicker({ value, onChange, min, max, label }: {
   return (
     <div className="jalali-picker" ref={ref}>
       {label && <span className="field-label">{label}</span>}
-      <button type="button" className="jalali-input" onClick={() => setOpen(o => !o)}>
-        {fa(selectedJ[0])}/{fa(Number(String(selectedJ[1]).padStart(2, '0')))}/{fa(Number(String(selectedJ[2]).padStart(2, '0')))}
+      <button type="button" className="jalali-input" aria-haspopup="dialog" aria-expanded={open}
+        aria-label={label ? undefined : 'انتخاب تاریخ'} onClick={() => setOpen(o => !o)}>
+        {faPlain.format(selectedJ[0])}/{fa(Number(String(selectedJ[1]).padStart(2, '0')))}/{fa(Number(String(selectedJ[2]).padStart(2, '0')))}
         <span className="jalali-month-label">{JALALI_MONTHS[selectedJ[1] - 1]}</span>
       </button>
       {open && (
-        <div className="jalali-calendar">
+        <div className="jalali-calendar" role="dialog" aria-label="تقویم شمسی">
           <div className="jalali-cal-head">
             <button type="button" onClick={prevMonth} aria-label="ماه قبل">‹</button>
-            <span>{JALALI_MONTHS[viewM - 1]} {fa(viewY)}</span>
+            <span>{JALALI_MONTHS[viewM - 1]} {faPlain.format(viewY)}</span>
             <button type="button" onClick={nextMonth} aria-label="ماه بعد">›</button>
           </div>
           <div className="jalali-cal-weekdays">{weekdays.map(w => <span key={w}>{w}</span>)}</div>

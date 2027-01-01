@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, dateLabel, downloadReport, fa, today, ReportData, ReportRole } from '../api';
 import { useApp } from '../context';
-import { Loading, Reveal, Title } from '../components';
+import { Loading, Reveal, Tabs, Title } from '../components';
 
 const oneDay = 24 * 60 * 60 * 1000;
 
@@ -76,9 +76,10 @@ export function ReportsPage() {
 
   return <>
     <Title title="گزارش‌ها" subtitle="گزارش گروهی بر اساس مسئولیت و بازهٔ زمانی" />
-    {reports.length > 1 && <div className="tabs">{reports.map(item =>
-      <button key={item.responsibility + item.group} className={'tab ' + (item === role ? 'active' : '')}
-        onClick={() => setSelected(item.responsibility + '|' + item.group)}>{item.label}</button>)}</div>}
+    {reports.length > 1 && <Tabs idPrefix="reports"
+      value={role ? role.responsibility + '|' + role.group : ''}
+      onChange={setSelected}
+      items={reports.map(item => ({ value: item.responsibility + '|' + item.group, label: item.label }))} />}
     <Reveal className="card">
       <div className="sectionhead"><h2>{role!.label} · گروه {role!.group}</h2></div>
       <div className="row">
